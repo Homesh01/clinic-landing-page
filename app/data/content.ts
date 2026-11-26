@@ -911,7 +911,6 @@ export const blogPosts: readonly BlogPost[] = [
 	{
 		date: "2026-11-23",
 		kind: "article",
-		unlisted: true,
 		slug: "what-are-personalised-cancer-vaccines",
 		title: "What are personalised cancer vaccines?",
 		lede: "How researchers use information from a person's tumour to design a vaccine for them.",
@@ -1266,7 +1265,7 @@ export const privacyNotice = {
 	title: "Patient Privacy Notice",
 	lede:
 		"This notice explains how Personalised Cancer Care Ltd handles personal information in connection with private oncology consultations and related care.",
-	lastUpdated: "31 October 2026",
+	lastUpdated: "19 November 2026",
 	company: {
 		legalName: "Personalised Cancer Care Ltd",
 		companyNumber: "17430677",
@@ -1370,6 +1369,7 @@ export const privacyNotice = {
 				"Where staff send administrative SMS messages through the clinic tools, message delivery is processed by Twilio. Message content and delivery metadata may be retained in the clinic systems as an audit record.",
 				"Google, Cloudflare, Stripe and Twilio provide services to PCC under their respective contractual terms. We use account authentication, access controls and other appropriate security measures to protect information.",
 				"Access to patient information is restricted according to professional and administrative responsibilities.",
+				"To assist with administrative efficiency and the preparation of clinical documentation, we may utilize secure local and cloud-based digital support tools. All materials produced with the assistance of these systems are treated strictly as drafts and must undergo mandatory review and approval by a qualified clinician. We do not use any automated decision-making processes to determine your clinical care.",
 				"No electronic system can be guaranteed completely secure, but we take reasonable steps to protect information against unauthorised access, loss and misuse.",
 			],
 		},
