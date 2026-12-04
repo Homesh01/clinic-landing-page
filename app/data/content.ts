@@ -1206,9 +1206,9 @@ export const fees = {
 	insurers:
 		"If you are using private medical insurance, please obtain an authorisation code from your insurer before your appointment. Our team will verify the authorisation and arrange for the consultation fees to be billed directly to your insurer, subject to the terms of your policy.",
 	international:
-		"should contact the clinic team directly at",
+		"Please contact the clinic team at",
 	internationalAfter:
-		"to discuss costs for private consultations and treatment options.",
+		"to discuss fees for private consultations and treatment options.",
 	selfPay: [
 		{ label: "New Patient Consultation", amount: "£350" },
 		{ label: "Second Opinion", amount: "£350" },

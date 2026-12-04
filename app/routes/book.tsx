@@ -939,7 +939,7 @@ export default function BookPage() {
 												</select>
 												{isSelfPay ? (
 													<p className="mt-1.5 text-sm text-ink-muted">
-														Fee for this consultation:{" "}
+													Standard of care option fee for this consultation:{" "}
 														<span className="font-semibold text-ink">
 															{feeLabel}
 														</span>
@@ -950,6 +950,12 @@ export default function BookPage() {
 														until we verify your insurer authorisation code.
 													</p>
 												) : null}
+											{isSelfPay ? (
+												<p className="mt-1.5 text-sm text-ink-muted">
+													For other approaches, including personalised cancer
+													vaccines, please contact the clinic team directly.
+												</p>
+											) : null}
 												{fieldErrors?.type ? (
 													<span className="mt-1.5 block text-sm text-red-700">
 														{fieldErrors.type}

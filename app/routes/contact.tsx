@@ -111,6 +111,9 @@ export default function ContactPage() {
 									</strong>
 									, {fees.intro}
 								</p>
+								<h3 className="mt-4 text-base font-semibold text-ink">
+									Standard of care options
+								</h3>
 								<ul className="mt-4 space-y-2 text-[0.97rem] text-ink">
 									{fees.selfPay.map((item) => (
 										<li
@@ -127,10 +130,10 @@ export default function ContactPage() {
 								<p className="mt-4 text-[0.97rem] leading-relaxed text-ink-muted">
 									{fees.insurers}
 								</p>
-								<p className="mt-4 text-[0.97rem] leading-relaxed text-ink-soft">
-									<strong className="font-semibold text-ink">
-										International patients
-									</strong>{" "}
+								<h3 className="mt-4 text-base font-semibold text-ink">
+									International patients
+								</h3>
+								<p className="mt-2 text-[0.97rem] leading-relaxed text-ink-soft">
 									{fees.international}{" "}
 									<a
 										href={`mailto:${contact.email}`}
@@ -139,6 +142,21 @@ export default function ContactPage() {
 										{contact.email}
 									</a>{" "}
 									{fees.internationalAfter}
+								</p>
+								<h3 className="mt-4 text-base font-semibold text-ink">
+									Other services
+								</h3>
+								<p className="mt-4 text-[0.97rem] leading-relaxed text-ink-soft">
+									For other services, including personalised cancer
+									vaccines, please contact the clinic team directly at{" "}
+									<a
+										href={`mailto:${contact.email}`}
+										className="font-medium text-ink transition-colors hover:text-accent"
+									>
+										{contact.email}
+									</a>
+									. Fees are shared in advance before proceeding with any
+									bespoke package.
 								</p>
 							</div>
 						</div>
