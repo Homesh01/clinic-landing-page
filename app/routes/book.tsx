@@ -435,6 +435,9 @@ export default function BookPage() {
 	);
 	const [selectedDay, setSelectedDay] = useState(bookableDays[0]?.iso ?? "");
 	const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
+	const [patientOption, setPatientOption] = useState<
+		"standard-of-care" | "international" | "other-services"
+	>("standard-of-care");
 	const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(
 		null,
 	);
@@ -510,7 +513,18 @@ export default function BookPage() {
 				eyebrow="Book a consultation"
 				title="Choose a time that works for you"
 				summary={booking.intro}
-			/>
+			>
+				<p className="mt-4 max-w-2xl text-lg leading-relaxed text-ink-soft animate-fade-up">
+					{booking.introContact}{" "}
+					<a
+						href={`mailto:${contact.email}`}
+						className="font-medium text-ink underline-offset-2 hover:text-accent hover:underline"
+					>
+						{contact.email}
+					</a>
+					.
+				</p>
+			</PageHero>
 
 			<section className="pt-8 pb-20 sm:pt-10 sm:pb-28">
 				<div className="site-container grid gap-12 lg:grid-cols-[1.15fr_0.85fr]">
@@ -590,7 +604,63 @@ export default function BookPage() {
 							</div>
 						) : (
 							<>
-								<p className="text-sm text-ink-muted">{booking.note}</p>
+								<div>
+									<p className="eyebrow">Patient options</p>
+									<div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
+										{(
+											[
+												{
+													value: "standard-of-care" as const,
+													label: "Standard of care",
+												},
+												{
+													value: "international" as const,
+													label: "International",
+												},
+												{
+													value: "other-services" as const,
+													label: "Other services",
+												},
+											] as const
+										).map((option) => {
+											const active = patientOption === option.value;
+											return (
+												<button
+													key={option.value}
+													type="button"
+													onClick={() => setPatientOption(option.value)}
+													className={`rounded-sm border px-4 py-3 text-left text-sm font-semibold transition ${
+														active
+															? "border-accent bg-accent-soft text-accent-deep"
+															: "border-line bg-white text-ink hover:border-accent/40"
+													}`}
+												>
+													{option.label}
+												</button>
+											);
+										})}
+									</div>
+								</div>
+
+								{patientOption === "international" ||
+								patientOption === "other-services" ? (
+									<p className="mt-8 text-ink-soft">
+										{patientOption === "international"
+											? booking.internationalContact
+											: booking.otherServicesContact}{" "}
+										<a
+											href={`mailto:${contact.email}`}
+											className="font-medium text-ink underline-offset-2 hover:text-accent hover:underline"
+										>
+											{contact.email}
+										</a>
+										.
+									</p>
+								) : null}
+
+								{patientOption === "standard-of-care" ? (
+									<>
+								<p className="mt-8 text-sm text-ink-muted">{booking.note}</p>
 
 								{checkoutCancelled ? (
 									<p
@@ -939,7 +1009,7 @@ export default function BookPage() {
 												</select>
 												{isSelfPay ? (
 													<p className="mt-1.5 text-sm text-ink-muted">
-													Standard of care option fee for this consultation:{" "}
+														UK standard of care fee for this consultation:{" "}
 														<span className="font-semibold text-ink">
 															{feeLabel}
 														</span>
@@ -950,12 +1020,6 @@ export default function BookPage() {
 														until we verify your insurer authorisation code.
 													</p>
 												) : null}
-											{isSelfPay ? (
-												<p className="mt-1.5 text-sm text-ink-muted">
-													For other approaches, including personalised cancer
-													vaccines, please contact the clinic team directly.
-												</p>
-											) : null}
 												{fieldErrors?.type ? (
 													<span className="mt-1.5 block text-sm text-red-700">
 														{fieldErrors.type}
@@ -1215,6 +1279,8 @@ export default function BookPage() {
 															: "Choose a payment method"}
 											</button>
 										</Form>
+									</>
+								) : null}
 									</>
 								) : null}
 							</>

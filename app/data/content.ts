@@ -1257,7 +1257,13 @@ export const contact = {
 
 export const booking = {
 	intro:
-		"Booking an appointment with Dr Sayal is simple. Choose an available time below via our secure form.",
+		"Online booking is only for UK patients booking a standard of care consultation. Choose an available time below via our secure form.",
+	introContact:
+		"For other enquiries, please contact the team directly at",
+	internationalContact:
+		"For international patients, contact the clinic team at",
+	otherServicesContact:
+		"For other services and enquiries, contact the clinic team at",
 	note: "Times shown are free on the clinic calendar. Choose self pay to pay securely online when you book, or private insurance, where the clinic bills your insurer directly.",
 };
 
