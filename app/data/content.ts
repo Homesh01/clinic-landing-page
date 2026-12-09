@@ -1261,9 +1261,13 @@ export const booking = {
 	introContact:
 		"For other enquiries, please contact the team directly at",
 	internationalContact:
-		"For international patients, contact the clinic team at",
+		"Please contact the clinic team at",
+	internationalContactAfter:
+		"to discuss fees for private consultations and treatment options.",
 	otherServicesContact:
-		"For other services and enquiries, contact the clinic team at",
+		"For other services, including personalised cancer vaccines, please contact the clinic team directly at",
+	otherServicesContactAfter:
+		"Fees are shared in advance before proceeding with any bespoke package.",
 	note: "Times shown are free on the clinic calendar. Choose self pay to pay securely online when you book, or private insurance, where the clinic bills your insurer directly.",
 };
 
@@ -1271,7 +1275,7 @@ export const privacyNotice = {
 	title: "Patient Privacy Notice",
 	lede:
 		"This notice explains how Personalised Cancer Care Ltd handles personal information in connection with private oncology consultations and related care.",
-	lastUpdated: "19 November 2026",
+	lastUpdated: "9 December 2026",
 	company: {
 		legalName: "Personalised Cancer Care Ltd",
 		companyNumber: "17430677",
@@ -1372,8 +1376,8 @@ export const privacyNotice = {
 			paragraphs: [
 				"PCC uses Google Workspace, including Gmail, Calendar and Drive, for aspects of patient correspondence, scheduling, administration and record-keeping.",
 				"The website is hosted on Cloudflare infrastructure. Online self pay payments are processed by Stripe. Appointment booking uses Google Calendar. Authorised clinic staff may maintain a limited patient contact directory (name, postal address, email and telephone) in a Cloudflare D1 database used only for clinic administration.",
-				"Where staff send administrative SMS messages through the clinic tools, message delivery is processed by Twilio. Message content and delivery metadata may be retained in the clinic systems as an audit record.",
-				"Google, Cloudflare, Stripe and Twilio provide services to PCC under their respective contractual terms. We use account authentication, access controls and other appropriate security measures to protect information.",
+				"Where staff send administrative SMS messages through the clinic tools, message content and delivery metadata may be retained in the clinic systems as an audit record.",
+				"Google, Cloudflare and Stripe provide services to PCC under their respective contractual terms. We use account authentication, access controls and other appropriate security measures to protect information.",
 				"Access to patient information is restricted according to professional and administrative responsibilities.",
 				"To assist with administrative efficiency and the preparation of clinical documentation, we may utilize secure local and cloud-based digital support tools. All materials produced with the assistance of these systems are treated strictly as drafts and must undergo mandatory review and approval by a qualified clinician. We do not use any automated decision-making processes to determine your clinical care.",
 				"No electronic system can be guaranteed completely secure, but we take reasonable steps to protect information against unauthorised access, loss and misuse.",
@@ -1392,9 +1396,9 @@ export const privacyNotice = {
 		{
 			heading: "7. International transfers",
 			paragraphs: [
-				"Some technology providers, including Google, Cloudflare, Stripe and Twilio, may process information outside the United Kingdom.",
+				"Some technology providers, including Google, Cloudflare and Stripe, may process information outside the United Kingdom.",
 				"Where personal information is transferred to a country without applicable UK adequacy protection, we rely on appropriate safeguards where required, such as contractual transfer mechanisms recognised under UK data protection law.",
-				"Google's contractual framework includes the UK International Data Transfer Addendum to the EU Standard Contractual Clauses. Cloudflare, Stripe and Twilio publish their own UK GDPR / international transfer documentation; PCC relies on the contractual arrangements applicable to its accounts.",
+				"Google's contractual framework includes the UK International Data Transfer Addendum to the EU Standard Contractual Clauses. Cloudflare and Stripe publish their own UK GDPR / international transfer documentation; PCC relies on the contractual arrangements applicable to its accounts.",
 				"You may contact us for further information about the safeguards relevant to your information.",
 			],
 		},

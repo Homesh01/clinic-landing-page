@@ -642,19 +642,29 @@ export default function BookPage() {
 									</div>
 								</div>
 
-								{patientOption === "international" ||
-								patientOption === "other-services" ? (
+								{patientOption === "international" ? (
 									<p className="mt-8 text-ink-soft">
-										{patientOption === "international"
-											? booking.internationalContact
-											: booking.otherServicesContact}{" "}
+										{booking.internationalContact}{" "}
+										<a
+											href={`mailto:${contact.email}`}
+											className="font-medium text-ink underline-offset-2 hover:text-accent hover:underline"
+										>
+											{contact.email}
+										</a>{" "}
+										{booking.internationalContactAfter}
+									</p>
+								) : null}
+
+								{patientOption === "other-services" ? (
+									<p className="mt-8 text-ink-soft">
+										{booking.otherServicesContact}{" "}
 										<a
 											href={`mailto:${contact.email}`}
 											className="font-medium text-ink underline-offset-2 hover:text-accent hover:underline"
 										>
 											{contact.email}
 										</a>
-										.
+										. {booking.otherServicesContactAfter}
 									</p>
 								) : null}
 
