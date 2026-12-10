@@ -7,7 +7,7 @@ import {
 	inPersonLocationSingleLine,
 	type AppointmentFormat,
 } from "~/utils/clinic-location";
-import { privacyNotice, site } from "~/data/content";
+import { contact, privacyNotice, site } from "~/data/content";
 
 export type BookingEmailInput = {
 	dateIso: string;
@@ -117,6 +117,16 @@ function resolveBookingSender(config: BookingConfig): {
 		fromEmail: config.fromEmail?.trim() || DEFAULT_FROM_EMAIL,
 		fromName: config.fromName?.trim() || DEFAULT_FROM_NAME,
 	};
+}
+
+/** Always notify the clinic inbox; also include BOOKING_BCC_EMAIL if set. */
+function resolveBookingBcc(config: BookingConfig): string | undefined {
+	const addresses = new Set<string>();
+	const clinic = contact.email.trim().toLowerCase();
+	if (clinic) addresses.add(clinic);
+	const extra = config.bccEmail?.trim().toLowerCase();
+	if (extra) addresses.add(extra);
+	return addresses.size > 0 ? [...addresses].join(", ") : undefined;
 }
 
 const SLOT_MINUTES = 60;
@@ -876,7 +886,7 @@ export async function sendPatientBookingConfirmation(
 		to: input.email,
 		from: formatFromHeader(fromEmail, fromName),
 		replyTo: fromEmail,
-		bcc: config.bccEmail,
+		bcc: resolveBookingBcc(config),
 		subject,
 		text,
 		html,
@@ -1022,7 +1032,7 @@ export async function sendBookingCancelledEmail(
 		to: input.email,
 		from: formatFromHeader(fromEmail, fromName),
 		replyTo: fromEmail,
-		bcc: config.bccEmail,
+		bcc: resolveBookingBcc(config),
 		subject,
 		text,
 		html,
@@ -1212,7 +1222,7 @@ export async function sendBookingRescheduledEmail(
 		to: input.email,
 		from: formatFromHeader(fromEmail, fromName),
 		replyTo: fromEmail,
-		bcc: config.bccEmail,
+		bcc: resolveBookingBcc(config),
 		subject,
 		text,
 		html,
@@ -1350,7 +1360,7 @@ export async function sendInsuranceBookingConfirmedEmail(
 		to: input.email,
 		from: formatFromHeader(fromEmail, fromName),
 		replyTo: fromEmail,
-		bcc: config.bccEmail,
+		bcc: resolveBookingBcc(config),
 		subject,
 		text,
 		html,
