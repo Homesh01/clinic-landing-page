@@ -11,10 +11,10 @@ import {
 	useNavigation,
 	useRevalidator,
 } from "@remix-run/react";
-import { json, redirect } from "@remix-run/cloudflare";
+import { json } from "@remix-run/cloudflare";
 import { useEffect, useMemo, useRef, useState, type AnimationEvent, type ChangeEvent, type FormEvent } from "react";
 import { PageHero } from "~/components/PageHero";
-import { booking, contact, privacyNotice, site } from "~/data/content";
+import { booking, contact, privacyNotice } from "~/data/content";
 import {
 	DEFAULT_PHONE_COUNTRY_ISO,
 	PHONE_COUNTRIES,
@@ -38,13 +38,8 @@ import {
 } from "~/utils/booking-validation";
 import { IN_PERSON_CLINIC } from "~/utils/clinic-location";
 import { sendPatientBookingConfirmation } from "~/utils/booking-email.server";
-import { generateBookingRef } from "~/utils/booking-ref";
-import { getPublicSiteOrigin } from "~/utils/public-url.server";
 import { requireSiteAccess } from "~/utils/site-auth.server";
 import {
-	consultationAmountPence,
-	createBookingCheckoutSession,
-	formatGbpFromPence,
 	fulfillPaidCheckoutSession,
 	getStripeConfig,
 	retrieveCheckoutSession,
@@ -111,7 +106,7 @@ function calendarNotesForBooking(input: {
 			lines.push(`Membership / policy: ${input.membershipNumber}`);
 		}
 	} else {
-		lines.push("Payment: Self-pay");
+		lines.push("Payment: Self-pay (fees confirmed by clinic)");
 	}
 	if (input.notes?.trim()) lines.push(input.notes.trim());
 	return lines.join("\n");
@@ -172,15 +167,6 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
 		}
 	}
 
-	const fees = {
-		standard: formatGbpFromPence(
-			consultationAmountPence("New Patient Consultation"),
-		),
-		followUp: formatGbpFromPence(
-			consultationAmountPence("Follow-up / Monitoring"),
-		),
-	};
-
 	if (!config) {
 		return json({
 			configured: false as const,
@@ -189,8 +175,6 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
 			checkoutResult,
 			checkoutError,
 			checkoutCancelled,
-			stripeReady: Boolean(stripe),
-			fees,
 		});
 	}
 
@@ -203,8 +187,6 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
 			checkoutResult,
 			checkoutError,
 			checkoutCancelled,
-			stripeReady: Boolean(stripe),
-			fees,
 		});
 	} catch (error) {
 		logServerError("Booking availability error", error);
@@ -216,8 +198,6 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
 			checkoutResult,
 			checkoutError,
 			checkoutCancelled,
-			stripeReady: Boolean(stripe),
-			fees,
 		});
 	}
 }
@@ -227,7 +207,6 @@ export async function action({ request, context }: ActionFunctionArgs) {
 
 	const env = context.cloudflare.env;
 	const config = getBookingConfig(env);
-	const stripe = getStripeConfig(env);
 
 	if (!config) {
 		return json(
@@ -325,63 +304,43 @@ export async function action({ request, context }: ActionFunctionArgs) {
 			);
 		}
 
-		if (booking.paymentMethod === "insurance") {
-			const created = await createBookingEvent(config, {
+		const isInsurance = booking.paymentMethod === "insurance";
+		const created = await createBookingEvent(config, {
+			...booking,
+			status: isInsurance ? "tentative" : "confirmed",
+			summaryPrefix: isInsurance ? "PENDING AUTH:" : undefined,
+			paymentMethod: booking.paymentMethod,
+			notes: calendarNotesForBooking(booking),
+		});
+
+		let emailSent = true;
+		try {
+			await sendPatientBookingConfirmation(config, {
 				...booking,
-				status: "tentative",
-				summaryPrefix: "PENDING AUTH:",
-				paymentMethod: "insurance",
-				notes: calendarNotesForBooking(booking),
+				bookingRef: created.bookingRef,
+				meetLink: created.meetLink,
 			});
-
-			let emailSent = true;
-			try {
-				await sendPatientBookingConfirmation(config, {
-					...booking,
-					bookingRef: created.bookingRef,
-					meetLink: created.meetLink,
-				});
-			} catch (emailError) {
-				emailSent = false;
-				logServerError("Insurance booking confirmation email error", emailError);
-			}
-
-			return json({
-				ok: true as const,
-				booking: {
-					name: booking.name,
-					dateIso: booking.dateIso,
-					timeLabel: booking.timeLabel,
-					emailSent,
-					paymentMethod: "insurance" as const,
-					bookingRef: created.bookingRef,
-				},
-			});
-		}
-
-		if (!stripe) {
-			return json(
-				{
-					ok: false as const,
-					error:
-						"Self-pay booking is temporarily unavailable. Please choose insurance or contact the clinic team.",
-					errors: {} as BookingFieldErrors,
-				},
-				{ status: 503 },
+		} catch (emailError) {
+			emailSent = false;
+			logServerError(
+				isInsurance
+					? "Insurance booking confirmation email error"
+					: "Self-pay booking confirmation email error",
+				emailError,
 			);
 		}
 
-		const origin = getPublicSiteOrigin(request, env);
-		const bookingRef = generateBookingRef();
-		const session = await createBookingCheckoutSession({
-			stripe,
-			booking,
-			bookingRef,
-			successUrl: `${origin}/book?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
-			cancelUrl: `${origin}/book?checkout=cancelled`,
+		return json({
+			ok: true as const,
+			booking: {
+				name: booking.name,
+				dateIso: booking.dateIso,
+				timeLabel: booking.timeLabel,
+				emailSent,
+				paymentMethod: booking.paymentMethod,
+				bookingRef: created.bookingRef,
+			},
 		});
-
-		return redirect(session.url);
 	} catch (error) {
 		if (error instanceof BookingConflictError) {
 			return json(
@@ -397,16 +356,10 @@ export async function action({ request, context }: ActionFunctionArgs) {
 		}
 
 		logServerError("Booking submit error", error);
-		const detail =
-			error instanceof Error && /api key|invalid/i.test(error.message)
-				? "Stripe rejected the API key. Check STRIPE_SECRET_KEY in .dev.vars (test key from Developers → API keys), then restart the dev server."
-				: booking.paymentMethod === "self-pay"
-					? "Could not start payment. Please try again."
-					: "Could not complete the booking. Please try again.";
 		return json(
 			{
 				ok: false as const,
-				error: detail,
+				error: "Could not complete the booking. Please try again.",
 				errors: {} as BookingFieldErrors,
 			},
 			{ status: 500 },
@@ -422,7 +375,6 @@ export default function BookPage() {
 		checkoutResult,
 		checkoutError,
 		checkoutCancelled,
-		fees,
 	} = useLoaderData<typeof loader>();
 	const actionData = useActionData<typeof action>();
 	const navigation = useNavigation();
@@ -478,16 +430,12 @@ export default function BookPage() {
 	const selectedDaySlots =
 		bookableDays.find((day) => day.iso === selectedDay)?.times ?? [];
 
-	const insuranceSuccess =
+	const formSuccess =
 		actionData && actionData.ok ? actionData.booking : null;
-	const confirmed = checkoutResult ?? insuranceSuccess;
+	const confirmed = checkoutResult ?? formSuccess;
 	const success = Boolean(confirmed);
 	const fieldErrors =
 		actionData && !actionData.ok ? actionData.errors : null;
-	const feeLabel =
-		consultationType === "Follow-up / Monitoring"
-			? fees.followUp
-			: fees.standard;
 	const isInsurance = paymentMethod === "insurance";
 	const isSelfPay = paymentMethod === "self-pay";
 	const formatLockedVirtual = consultationType === "Virtual Consultation";
@@ -569,12 +517,11 @@ export default function BookPage() {
 											<strong className="font-semibold text-ink">
 												{confirmed.timeLabel}
 											</strong>{" "}
-											(UK time). Payment was received.
+											(UK time). The clinic team will confirm fees before your
+											appointment.
 											{confirmed.emailSent
 												? " A confirmation email has been sent to the address you provided."
-												: " We could not send the confirmation email automatically, please contact the clinic if you need written confirmation."}{" "}
-											The clinic team may follow up if anything further is
-											needed.
+												: " We could not send the confirmation email automatically, please contact the clinic if you need written confirmation."}
 										</>
 									)}
 								</p>
@@ -780,7 +727,7 @@ export default function BookPage() {
 														{
 															value: "self-pay" as const,
 															label: "Self-pay",
-															hint: "Pay securely online when you book",
+															hint: "Fees confirmed by the clinic team",
 														},
 														{
 															value: "insurance" as const,
@@ -823,18 +770,12 @@ export default function BookPage() {
 											{isSelfPay ? (
 												<div className="mt-4 border border-line bg-cream/50 px-4 py-4 text-sm leading-relaxed text-ink-soft">
 													<p className="font-semibold text-ink">
-														Cancellation and refunds policy
+														Cancellation policy
 													</p>
 													<p className="mt-2">
-														If you cancel at least 48 hours before the
-														appointment, your payment is refunded automatically,
-														minus the card processing fee of 1.5% + £0.20. That
-														fee is kept by the payment provider and is not
-														returned.
-													</p>
-													<p className="mt-2">
-														Within 48 hours of the appointment, online cancel and
-														change are not available. Please contact the clinic
+														Self-pay cancellations or changes must be made at
+														least 48 hours before the appointment via Manage
+														booking. Within 48 hours, please contact the clinic
 														team.
 													</p>
 												</div>
@@ -1009,20 +950,13 @@ export default function BookPage() {
 													{CONSULTATION_TYPES.map((option) => (
 														<option key={option} value={option}>
 															{option}
-															{isSelfPay
-																? option === "Follow-up / Monitoring"
-																	? ` (${fees.followUp})`
-																	: ` (${fees.standard})`
-																: ""}
 														</option>
 													))}
 												</select>
 												{isSelfPay ? (
 													<p className="mt-1.5 text-sm text-ink-muted">
-														UK standard of care fee for this consultation:{" "}
-														<span className="font-semibold text-ink">
-															{feeLabel}
-														</span>
+														No online payment. The clinic team will confirm
+														fees before your appointment.
 													</p>
 												) : isInsurance ? (
 													<p className="mt-1.5 text-sm text-ink-muted">
@@ -1242,10 +1176,7 @@ export default function BookPage() {
 													aria-invalid={Boolean(fieldErrors?.notes)}
 												/>
 												<p className="mt-1.5 text-sm text-ink-muted">
-													For insurance bookings, notes are stored on the clinic
-													calendar only. For self-pay, free-text notes are not
-													sent to the payment provider, email any additional
-													context to the clinic after booking if needed. Please
+													Notes are stored on the clinic calendar only. Please
 													avoid including diagnoses or detailed medical history
 													here.
 												</p>
@@ -1279,13 +1210,11 @@ export default function BookPage() {
 												}
 											>
 												{submitting
-													? isInsurance
-														? "Booking…"
-														: "Redirecting to payment…"
-														: isInsurance
+													? "Booking…"
+													: isInsurance
 														? "Submit request"
 														: isSelfPay
-															? "Pay and book"
+															? "Book appointment"
 															: "Choose a payment method"}
 											</button>
 										</Form>
@@ -1328,7 +1257,7 @@ export default function BookPage() {
 							</li>
 						</ul>
 						<Link to="/contact" className="link-underline mt-8">
-							View locations &amp; fees
+							View locations
 							<span aria-hidden="true">→</span>
 						</Link>
 					</aside>

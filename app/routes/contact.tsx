@@ -114,19 +114,9 @@ export default function ContactPage() {
 								<h3 className="mt-4 text-base font-semibold text-ink">
 									Standard of care options
 								</h3>
-								<ul className="mt-4 space-y-2 text-[0.97rem] text-ink">
-									{fees.selfPay.map((item) => (
-										<li
-											key={item.label}
-											className="flex items-baseline justify-between gap-4"
-										>
-											<span className="text-ink-soft">{item.label}</span>
-											<span className="shrink-0 font-medium tabular-nums">
-												{item.amount}
-											</span>
-										</li>
-									))}
-								</ul>
+								<p className="mt-4 text-[0.97rem] leading-relaxed text-ink-soft">
+									{fees.standardCare}
+								</p>
 								<p className="mt-4 text-[0.97rem] leading-relaxed text-ink-muted">
 									{fees.insurers}
 								</p>

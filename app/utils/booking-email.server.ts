@@ -398,7 +398,7 @@ function buildPlainText(input: {
 				...(input.pending
 					? []
 					: [
-							"Self-pay cancellations or changes must be made at least 48 hours before the appointment. If you cancel in that window, your refund is automatic but the card processing fee (1.5% + £0.20) is deducted and not returned.",
+							"Self-pay cancellations or changes must be made at least 48 hours before the appointment.",
 						]),
 				"",
 			]
@@ -532,7 +532,7 @@ function buildHtml(input: {
 	const note = pending
 		? "We will email you again once the authorisation code has been checked and your appointment is confirmed. Please do not attend until you receive that confirmation."
 		: bookingRef
-			? `To change or cancel your appointment, visit <a href="${MANAGE_BOOKING_URL}" style="color:${COLORS.accentDeep};font-weight:600;">Manage booking</a> and enter your email with booking reference <strong>${bookingRef}</strong>. Self-pay cancellations or changes must be made at least 48 hours before the appointment. If you cancel in that window, your refund is automatic but the card processing fee (1.5% + £0.20) is deducted and not returned. A <strong>consultation.ics</strong> file is attached, open it to add this appointment to your calendar.`
+			? `To change or cancel your appointment, visit <a href="${MANAGE_BOOKING_URL}" style="color:${COLORS.accentDeep};font-weight:600;">Manage booking</a> and enter your email with booking reference <strong>${bookingRef}</strong>. Self-pay cancellations or changes must be made at least 48 hours before the appointment. A <strong>consultation.ics</strong> file is attached, open it to add this appointment to your calendar.`
 			: "To change or cancel your appointment, simply reply to this email.";
 	const pendingManage = bookingRef
 		? ` You can also cancel or change the requested time via <a href="${MANAGE_BOOKING_URL}" style="color:${COLORS.accentDeep};font-weight:600;">Manage booking</a> using reference <strong>${bookingRef}</strong>.`
@@ -823,10 +823,10 @@ export async function sendPatientBookingConfirmation(
 	const paymentLabel = "Payment";
 	const paymentValue = isInsurance
 		? `Private medical insurance${input.insurer ? ` (${input.insurer})` : ""}, pending authorisation check`
-		: "Self-pay (received)";
+		: "Self-pay (fees confirmed by the clinic team)";
 	const paymentLine = isInsurance
 		? `Payment: Private medical insurance${input.insurer ? ` (${input.insurer})` : ""}. Pending authorisation check.`
-		: "Payment: Self-pay (received).";
+		: "Payment: Self-pay (fees confirmed by the clinic team).";
 
 	const ics =
 		!isInsurance && input.bookingRef

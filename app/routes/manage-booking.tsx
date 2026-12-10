@@ -177,12 +177,15 @@ export async function action({ request, context }: ActionFunctionArgs) {
 				| "already_refunded" = "none";
 			let refundAmountLabel: string | undefined;
 
-			const isInsuranceOnly =
-				existing.paymentMethod === "insurance" &&
-				!existing.stripeSessionId &&
-				!existing.stripePaymentIntentId;
+			const hasStripePayment = Boolean(
+				existing.stripeSessionId || existing.stripePaymentIntentId,
+			);
+			const isSelfPayBooking =
+				existing.paymentMethod === "self-pay" ||
+				existing.paymentMethod === "unknown" ||
+				hasStripePayment;
 
-			if (!isInsuranceOnly) {
+			if (isSelfPayBooking) {
 				const eligible = isSelfPayChangeAllowed(
 					existing.dateIso,
 					existing.timeLabel,
@@ -200,72 +203,72 @@ export async function action({ request, context }: ActionFunctionArgs) {
 						{ status: 403 },
 					);
 				}
+			}
 
-				{
-					const stripe = getStripeConfig(context.cloudflare.env);
-					if (!stripe) {
-						return json(
-							{
-								ok: false as const,
-								intent,
-								error:
-									"Automatic refund is temporarily unavailable. Your appointment was not cancelled, please contact the clinic team.",
-								email,
-								bookingRef,
-							},
-							{ status: 503 },
-						);
-					}
+			if (hasStripePayment) {
+				const stripe = getStripeConfig(context.cloudflare.env);
+				if (!stripe) {
+					return json(
+						{
+							ok: false as const,
+							intent,
+							error:
+								"Automatic refund is temporarily unavailable. Your appointment was not cancelled, please contact the clinic team.",
+							email,
+							bookingRef,
+						},
+						{ status: 503 },
+					);
+				}
 
-					let paymentIntentId: string | null = null;
-					try {
-						paymentIntentId = await resolvePaymentIntentForBooking(stripe, {
-							bookingRef: existing.bookingRef,
-							stripeSessionId: existing.stripeSessionId,
-							stripePaymentIntentId: existing.stripePaymentIntentId,
-							email: existing.email,
-							dateIso: existing.dateIso,
-							timeLabel: existing.timeLabel,
-						});
-					} catch (lookupError) {
-						logServerError("Stripe payment lookup for refund failed", lookupError);
-					}
+				let paymentIntentId: string | null = null;
+				try {
+					paymentIntentId = await resolvePaymentIntentForBooking(stripe, {
+						bookingRef: existing.bookingRef,
+						stripeSessionId: existing.stripeSessionId,
+						stripePaymentIntentId: existing.stripePaymentIntentId,
+						email: existing.email,
+						dateIso: existing.dateIso,
+						timeLabel: existing.timeLabel,
+					});
+				} catch (lookupError) {
+					logServerError("Stripe payment lookup for refund failed", lookupError);
+				}
 
-					if (!paymentIntentId) {
-						return json(
-							{
-								ok: false as const,
-								intent,
-								error:
-									"We could not find the Stripe payment for this booking, so it was not cancelled. Please contact the clinic team for a refund and cancellation.",
-								email,
-								bookingRef,
-							},
-							{ status: 502 },
-						);
-					}
+				if (!paymentIntentId) {
+					return json(
+						{
+							ok: false as const,
+							intent,
+							error:
+								"We could not find the Stripe payment for this booking, so it was not cancelled. Please contact the clinic team for a refund and cancellation.",
+							email,
+							bookingRef,
+						},
+						{ status: 502 },
+					);
+				}
 
-					try {
-						const refund = await refundPaymentIntent(stripe, paymentIntentId);
-						refundStatus = refund.alreadyRefunded
-							? "already_refunded"
-							: "refunded";
-						if (refund.amountPence > 0) {
-							refundAmountLabel = formatGbpFromPence(refund.amountPence);
-						}
-					} catch (refundError) {
-						logServerError("Self-pay cancel refund error", refundError);
-						return json(
-							{
-								ok: false as const,
-								intent,
-								error: `We could not process the Stripe refund (${refundError instanceof Error ? refundError.message : "unknown error"}). Your appointment was not cancelled, please contact the clinic team.`,
-								email,
-								bookingRef,
-							},
-							{ status: 502 },
-						);
+				try {
+					const refund = await refundPaymentIntent(stripe, paymentIntentId);
+					refundStatus = refund.alreadyRefunded
+						? "already_refunded"
+						: "refunded";
+					if (refund.amountPence > 0) {
+						refundAmountLabel = formatGbpFromPence(refund.amountPence);
 					}
+				} catch (refundError) {
+					logServerError("Self-pay cancel refund error", refundError);
+					return json(
+						{
+							ok: false as const,
+							intent,
+							error: `We could not process the Stripe refund (${refundError instanceof Error ? refundError.message : "unknown error"}). Your appointment was not cancelled, please contact the clinic team.`,
+							email,
+							bookingRef,
+						},
+						{ status: 502 },
+					);
 				}
 			}
 
@@ -457,15 +460,19 @@ export default function ManageBookingPage() {
 		() => days.filter((day) => day.times.length > 0),
 		[days],
 	);
-	const canAutoRefund =
+	const hasStripePayment =
+		booking != null &&
+		(Boolean(booking.stripeSessionId) ||
+			Boolean(booking.stripePaymentIntentId));
+	const isSelfPayBooking =
 		booking != null &&
 		(booking.paymentMethod === "self-pay" ||
-			Boolean(booking.stripeSessionId) ||
-			Boolean(booking.stripePaymentIntentId) ||
-			booking.paymentMethod === "unknown");
+			booking.paymentMethod === "unknown" ||
+			hasStripePayment);
+	const canAutoRefund = hasStripePayment;
 	const changeAllowed =
 		booking == null ||
-		!canAutoRefund ||
+		!isSelfPayBooking ||
 		isSelfPayChangeAllowed(booking.dateIso, booking.timeLabel, timeZone);
 
 	const [selectedDay, setSelectedDay] = useState("");

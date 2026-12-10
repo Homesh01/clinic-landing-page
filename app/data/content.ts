@@ -1202,19 +1202,15 @@ export const blog = {
 
 export const fees = {
 	intro:
-		"Dr Sayal accepts patients with private medical insurance and those who fund their own care. Self pay consultation fees below apply to UK patients and are payable when you book online.",
+		"Dr Sayal accepts patients with private medical insurance and those who fund their own care. Self-pay fees for UK standard of care consultations are confirmed by the clinic team.",
+	standardCare:
+		"There is no online payment when you book. The clinic team will confirm self-pay fees before your appointment.",
 	insurers:
 		"If you are using private medical insurance, please obtain an authorisation code from your insurer before your appointment. Our team will verify the authorisation and arrange for the consultation fees to be billed directly to your insurer, subject to the terms of your policy.",
 	international:
 		"Please contact the clinic team at",
 	internationalAfter:
 		"to discuss fees for private consultations and treatment options.",
-	selfPay: [
-		{ label: "New Patient Consultation", amount: "£350" },
-		{ label: "Second Opinion", amount: "£350" },
-		{ label: "Virtual Consultation", amount: "£350" },
-		{ label: "Follow up / Monitoring", amount: "£250" },
-	],
 };
 
 export const locations = [
@@ -1268,7 +1264,7 @@ export const booking = {
 		"For other services, including personalised cancer vaccines, please contact the clinic team directly at",
 	otherServicesContactAfter:
 		"Fees are shared in advance before proceeding with any bespoke package.",
-	note: "Times shown are free on the clinic calendar. Choose self pay to pay securely online when you book, or private insurance, where the clinic bills your insurer directly.",
+	note: "Times shown are free on the clinic calendar. Choose self-pay, where the clinic confirms fees before your appointment, or private insurance, where the clinic bills your insurer directly.",
 };
 
 export const privacyNotice = {
