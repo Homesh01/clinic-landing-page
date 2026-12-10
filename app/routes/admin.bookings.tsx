@@ -47,12 +47,6 @@ import {
 import { logServerError } from "~/utils/safe-log.server";
 import { buildPageMeta, clinicPageTitle } from "~/utils/seo";
 import { recordStaffActivity } from "~/utils/staff-activity.server";
-import {
-	formatGbpFromPence,
-	getStripeConfig,
-	refundPaymentIntent,
-	resolvePaymentIntentForBooking,
-} from "~/utils/stripe.server";
 import { partitionUpcomingBookings } from "~/utils/upcoming-bookings";
 
 function paymentLabel(booking: {
@@ -64,26 +58,12 @@ function paymentLabel(booking: {
 			? "Insurance, pending authorisation"
 			: "Insurance, confirmed";
 	}
-	if (booking.paymentMethod === "self-pay") return "Self-pay (Stripe)";
-	return "Payment method unknown";
-}
-
-function isPaidBooking(booking: {
-	paymentMethod: string;
-	stripeSessionId?: string;
-	stripePaymentIntentId?: string;
-}): boolean {
-	if (booking.paymentMethod === "insurance") {
-		return Boolean(
-			booking.stripeSessionId || booking.stripePaymentIntentId,
-		);
+	if (booking.paymentMethod === "self-pay") {
+		return booking.pendingAuth
+			? "Self-pay, provisional"
+			: "Self-pay, confirmed";
 	}
-	return (
-		booking.paymentMethod === "self-pay" ||
-		Boolean(booking.stripeSessionId) ||
-		Boolean(booking.stripePaymentIntentId) ||
-		booking.paymentMethod === "unknown"
-	);
+	return "Payment method unknown";
 }
 
 export const meta: MetaFunction = () => {
@@ -153,7 +133,7 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
 		try {
 			const booking = await findBookingByRef(config, refParam);
 			if (booking) {
-				const days = await getAvailableDays(config);
+				const days = await getAvailableDays(config, { minLeadDays: 0 });
 				const availableDays = days.map((day) => ({
 					...day,
 					times:
@@ -176,7 +156,6 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
 	return json(
 		{
 			configured: Boolean(config),
-			stripeConfigured: Boolean(getStripeConfig(env)),
 			staff,
 			todayIso: today,
 			todayBookings,
@@ -256,7 +235,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
 					logServerError("Activity log error", logError);
 				}
 				const booking = await findBookingByRef(config, bookingRef);
-				const days = booking ? await getAvailableDays(config) : [];
+				const days = booking ? await getAvailableDays(config, { minLeadDays: 0 }) : [];
 				const availableDays = booking
 					? days.map((day) => ({
 							...day,
@@ -309,7 +288,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
 				logServerError("Activity log error", logError);
 			}
 			const booking = await findBookingByRef(config, bookingRef);
-			const days = booking ? await getAvailableDays(config) : [];
+			const days = booking ? await getAvailableDays(config, { minLeadDays: 0 }) : [];
 			const availableDays = booking
 				? days.map((day) => ({
 						...day,
@@ -360,7 +339,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
 					{ status: 404 },
 				);
 			}
-			const days = await getAvailableDays(config);
+			const days = await getAvailableDays(config, { minLeadDays: 0 });
 			const availableDays = days.map((day) => ({
 				...day,
 				times:
@@ -394,7 +373,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
 					{ status: 404 },
 				);
 			}
-			const days = await getAvailableDays(config);
+			const days = await getAvailableDays(config, { minLeadDays: 0 });
 			const availableDays = days.map((day) => ({
 				...day,
 				times:
@@ -451,6 +430,8 @@ export async function action({ request, context }: ActionFunctionArgs) {
 				eventId,
 				bookingRef,
 			});
+			const confirmKind =
+				existing.paymentMethod === "self-pay" ? "fees" : "insurance";
 			try {
 				await sendInsuranceBookingConfirmedEmail(config, {
 					name: booking.name,
@@ -465,9 +446,10 @@ export async function action({ request, context }: ActionFunctionArgs) {
 							? undefined
 							: booking.appointmentFormat,
 					meetLink: booking.meetLink,
+					confirmKind,
 				});
 			} catch (emailError) {
-				logServerError("Insurance confirm email error", emailError);
+				logServerError("Booking confirm email error", emailError);
 			}
 			if (db) {
 				try {
@@ -476,7 +458,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
 						action: "confirm_booking",
 						entityType: "booking",
 						entityId: booking.bookingRef,
-						summary: `Confirmed insurance booking ${booking.bookingRef} (${booking.name})`,
+						summary: `Confirmed ${confirmKind === "fees" ? "self-pay" : "insurance"} booking ${booking.bookingRef} (${booking.name})`,
 					});
 				} catch (logError) {
 					logServerError("Activity log error", logError);
@@ -526,6 +508,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
 				bookingRef,
 				dateIso,
 				timeLabel,
+				minLeadDays: 0,
 			});
 			try {
 				await sendBookingRescheduledEmail(config, {
@@ -569,7 +552,6 @@ export async function action({ request, context }: ActionFunctionArgs) {
 		}
 
 		if (intent === "cancel") {
-			const issueRefund = formData.get("issueRefund") === "on";
 			const existing = await findBookingByRef(config, bookingRef);
 			if (!existing || existing.eventId !== eventId) {
 				return json(
@@ -581,84 +563,6 @@ export async function action({ request, context }: ActionFunctionArgs) {
 					},
 					{ status: 404 },
 				);
-			}
-
-			let refundStatus:
-				| "none"
-				| "refunded"
-				| "not_eligible"
-				| "already_refunded" = "none";
-			let refundAmountLabel: string | undefined;
-
-			const paid = isPaidBooking(existing);
-			const isInsuranceOnly =
-				existing.paymentMethod === "insurance" &&
-				!existing.stripeSessionId &&
-				!existing.stripePaymentIntentId;
-
-			if (paid && !isInsuranceOnly && issueRefund) {
-				const stripe = getStripeConfig(env);
-				if (!stripe) {
-					return json(
-						{
-							ok: false as const,
-							intent,
-							error:
-								"Stripe is not configured, so the paid booking was not cancelled. Configure Stripe or cancel without refund.",
-							bookingRef,
-						},
-						{ status: 503 },
-					);
-				}
-
-				let paymentIntentId: string | null = null;
-				try {
-					paymentIntentId = await resolvePaymentIntentForBooking(stripe, {
-						bookingRef: existing.bookingRef,
-						stripeSessionId: existing.stripeSessionId,
-						stripePaymentIntentId: existing.stripePaymentIntentId,
-						email: existing.email,
-						dateIso: existing.dateIso,
-						timeLabel: existing.timeLabel,
-					});
-				} catch (lookupError) {
-					logServerError("Clinic cancel refund lookup failed", lookupError);
-				}
-
-				if (!paymentIntentId) {
-					return json(
-						{
-							ok: false as const,
-							intent,
-							error:
-								"Could not find the Stripe payment for this booking, so it was not cancelled. Uncheck refund to cancel the calendar only, or refund in Stripe Dashboard first.",
-							bookingRef,
-						},
-						{ status: 502 },
-					);
-				}
-
-				try {
-					const refund = await refundPaymentIntent(stripe, paymentIntentId);
-					refundStatus = refund.alreadyRefunded
-						? "already_refunded"
-						: "refunded";
-					if (refund.amountPence > 0) {
-						refundAmountLabel = formatGbpFromPence(refund.amountPence);
-					}
-				} catch (refundError) {
-					logServerError("Clinic cancel refund error", refundError);
-					return json(
-						{
-							ok: false as const,
-							intent,
-							error:
-								"Stripe refund failed. Booking was not cancelled. Try again or refund in the Stripe Dashboard.",
-							bookingRef,
-						},
-						{ status: 502 },
-					);
-				}
 			}
 
 			const booking = await cancelBookingEvent(config, {
@@ -675,8 +579,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
 					type: booking.type,
 					bookingRef: booking.bookingRef,
 					icsSequence: existing.icsSequence,
-					refundStatus,
-					refundAmountLabel,
+					refundStatus: "none",
 				});
 			} catch (emailError) {
 				logServerError("Clinic cancel email error", emailError);
@@ -700,8 +603,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
 				ok: true as const,
 				intent: "cancel" as const,
 				booking,
-				refundStatus,
-				refundAmountLabel,
+				refundStatus: "none" as const,
 			});
 		}
 
@@ -804,7 +706,6 @@ function UpcomingTable({
 export default function ClinicBookingsPage() {
 	const {
 		configured,
-		stripeConfigured,
 		staff,
 		todayBookings,
 		laterBookings,
@@ -868,8 +769,6 @@ export default function ClinicBookingsPage() {
 		() => days.filter((day) => day.times.length > 0),
 		[days],
 	);
-	const canRefund = booking ? isPaidBooking(booking) : false;
-
 	const [mode, setMode] = useState<"choose" | "change" | "cancel" | "confirm">(
 		"choose",
 	);
@@ -958,7 +857,9 @@ export default function ClinicBookingsPage() {
 							<h2 className="mt-3 font-display text-3xl text-ink">
 								{confirmed.alreadyConfirmed
 									? "Already confirmed"
-									: "Authorisation confirmed"}
+									: confirmed.booking.paymentMethod === "self-pay"
+										? "Fees acceptance confirmed"
+										: "Authorisation confirmed"}
 							</h2>
 							<p className="mt-3 text-ink-soft">
 								{confirmed.booking.name} ·{" "}
@@ -1011,10 +912,7 @@ export default function ClinicBookingsPage() {
 						<div className="border border-line bg-cream/70 px-6 py-8">
 							<p className="eyebrow">Cancelled</p>
 							<h2 className="mt-3 font-display text-3xl text-ink">
-								{cancelled.refundStatus === "refunded" ||
-								cancelled.refundStatus === "already_refunded"
-									? "Booking cancelled, refund processed"
-									: "Booking cancelled"}
+								Booking cancelled
 							</h2>
 							<p className="mt-3 text-ink-soft">
 								{cancelled.booking.name} ·{" "}
@@ -1022,26 +920,10 @@ export default function ClinicBookingsPage() {
 								{cancelled.booking.timeLabel} (UK time) (
 								{cancelled.booking.bookingRef})
 							</p>
-							{cancelled.refundStatus === "refunded" ? (
-								<p className="mt-3 text-ink-soft">
-									Stripe refund
-									{cancelled.refundAmountLabel
-										? ` of ${cancelled.refundAmountLabel}`
-										: ""}{" "}
-									started. Patient emailed.
-								</p>
-							) : cancelled.refundStatus === "already_refunded" ? (
-								<p className="mt-3 text-ink-soft">
-									Payment was already refunded in Stripe. Patient emailed.
-								</p>
-							) : (
-								<p className="mt-3 text-ink-soft">
-									Calendar cleared and patient emailed
-									{isPaidBooking(cancelled.booking)
-										? " (no automatic refund)."
-										: "."}
-								</p>
-							)}
+							<p className="mt-3 text-ink-soft">
+								Calendar cleared and patient emailed. Any refund can be handled
+								manually.
+							</p>
 							<p className="mt-6">
 								<a
 									href="/admin/bookings"
@@ -1265,7 +1147,9 @@ export default function ClinicBookingsPage() {
 													className="btn-primary"
 													onClick={() => setMode("confirm")}
 												>
-													Confirm authorisation
+													{booking.paymentMethod === "self-pay"
+														? "Confirm fees accepted"
+														: "Confirm authorisation"}
 												</button>
 											) : null}
 											<button
@@ -1299,12 +1183,14 @@ export default function ClinicBookingsPage() {
 									{mode === "confirm" ? (
 										<div className="border border-line bg-white px-6 py-7">
 											<h3 className="font-display text-2xl text-ink">
-												Confirm insurer authorisation?
+												{booking.paymentMethod === "self-pay"
+													? "Confirm fees accepted?"
+													: "Confirm insurer authorisation?"}
 											</h3>
 											<p className="mt-3 text-ink-soft">
-												Marks the booking confirmed, updates calendar colour,
-												and sends the patient a confirmation email with a
-												calendar file.
+												{booking.paymentMethod === "self-pay"
+													? "Use this after the patient has received and accepted the written fees and terms. Marks the booking confirmed, updates the calendar, and emails the patient a confirmation with a calendar file."
+													: "Marks the booking confirmed, updates calendar colour, and sends the patient a confirmation email with a calendar file."}
 											</p>
 											<Form method="post" className="mt-6 space-y-4">
 												<input type="hidden" name="intent" value="confirm" />
@@ -1331,7 +1217,9 @@ export default function ClinicBookingsPage() {
 													>
 														{submitting
 															? "Confirming…"
-															: "Confirm authorisation"}
+															: booking.paymentMethod === "self-pay"
+																? "Confirm fees accepted"
+																: "Confirm authorisation"}
 													</button>
 													<button
 														type="button"
@@ -1489,27 +1377,6 @@ export default function ClinicBookingsPage() {
 													name="bookingRef"
 													value={booking.bookingRef}
 												/>
-												{canRefund ? (
-													<label className="flex items-start gap-3 text-sm text-ink">
-														<input
-															type="checkbox"
-															name="issueRefund"
-															defaultChecked={stripeConfigured}
-															disabled={!stripeConfigured}
-															className="mt-1"
-														/>
-														<span>
-															Issue Stripe refund
-															{!stripeConfigured
-																? " (Stripe not configured, cancel without refund only)"
-																: " (optional, leave unchecked to cancel without refunding)"}
-														</span>
-													</label>
-												) : (
-													<p className="text-sm text-ink-soft">
-														Insurance booking, no Stripe refund.
-													</p>
-												)}
 												{error && actionData?.intent === "cancel" ? (
 													<p className="text-sm text-red-700" role="alert">
 														{error}

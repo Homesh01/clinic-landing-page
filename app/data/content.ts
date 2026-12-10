@@ -1202,9 +1202,9 @@ export const blog = {
 
 export const fees = {
 	intro:
-		"Dr Sayal accepts patients with private medical insurance and those who fund their own care. Self-pay fees for UK standard of care consultations are confirmed by the clinic team.",
+		"Dr Sayal accepts patients with private medical insurance and those who fund their own care. Self-pay consultation fees are provided in writing before any appointment is confirmed.",
 	standardCare:
-		"There is no online payment when you book. The clinic team will confirm self-pay fees before your appointment.",
+		"Online submissions are provisional appointment requests only. There is no online payment when you submit a request. Consultation fees and applicable terms are shared in writing for you to accept before the appointment is confirmed.",
 	insurers:
 		"If you are using private medical insurance, please obtain an authorisation code from your insurer before your appointment. Our team will verify the authorisation and arrange for the consultation fees to be billed directly to your insurer, subject to the terms of your policy.",
 	international:
@@ -1253,7 +1253,7 @@ export const contact = {
 
 export const booking = {
 	intro:
-		"Online booking is only for UK patients booking a standard of care consultation. Choose an available time below via our secure form.",
+		"Online booking is only for UK patients requesting a standard of care consultation. Choose an available time below via our secure form.",
 	introContact:
 		"For other enquiries, please contact the team directly at",
 	internationalContact:
@@ -1264,14 +1264,17 @@ export const booking = {
 		"For other services, including personalised cancer vaccines, please contact the clinic team directly at",
 	otherServicesContactAfter:
 		"Fees are shared in advance before proceeding with any bespoke package.",
-	note: "Times shown are free on the clinic calendar. Choose self-pay, where the clinic confirms fees before your appointment, or private insurance, where the clinic bills your insurer directly.",
+	note: "Times shown are free on the clinic calendar. Choose self-pay for a provisional request, with fees disclosed before confirmation, or private insurance, where the clinic bills your insurer directly.",
+	requestNoticeTitle: "Appointment requests",
+	requestNotice:
+		"All appointment requests are provisional. Consultation fees and applicable terms will be provided before your appointment is confirmed. You will have the opportunity to review and accept the fees before proceeding.",
 };
 
 export const privacyNotice = {
 	title: "Patient Privacy Notice",
 	lede:
 		"This notice explains how Personalised Cancer Care Ltd handles personal information in connection with private oncology consultations and related care.",
-	lastUpdated: "9 December 2026",
+	lastUpdated: "10 December 2026",
 	company: {
 		legalName: "Personalised Cancer Care Ltd",
 		companyNumber: "17430677",
@@ -1371,9 +1374,9 @@ export const privacyNotice = {
 			heading: "6. How we store and protect your information",
 			paragraphs: [
 				"PCC uses Google Workspace, including Gmail, Calendar and Drive, for aspects of patient correspondence, scheduling, administration and record-keeping.",
-				"The website is hosted on Cloudflare infrastructure. Online self pay payments are processed by Stripe. Appointment booking uses Google Calendar. Authorised clinic staff may maintain a limited patient contact directory (name, postal address, email and telephone) in a Cloudflare D1 database used only for clinic administration.",
+				"The website is hosted on Cloudflare infrastructure. Appointment booking uses Google Calendar. Authorised clinic staff may maintain a limited patient contact directory (name, postal address, email and telephone) in a Cloudflare D1 database used only for clinic administration.",
 				"Where staff send administrative SMS messages through the clinic tools, message content and delivery metadata may be retained in the clinic systems as an audit record.",
-				"Google, Cloudflare and Stripe provide services to PCC under their respective contractual terms. We use account authentication, access controls and other appropriate security measures to protect information.",
+				"Google and Cloudflare provide services to PCC under their respective contractual terms. We use account authentication, access controls and other appropriate security measures to protect information.",
 				"Access to patient information is restricted according to professional and administrative responsibilities.",
 				"To assist with administrative efficiency and the preparation of clinical documentation, we may utilize secure local and cloud-based digital support tools. All materials produced with the assistance of these systems are treated strictly as drafts and must undergo mandatory review and approval by a qualified clinician. We do not use any automated decision-making processes to determine your clinical care.",
 				"No electronic system can be guaranteed completely secure, but we take reasonable steps to protect information against unauthorised access, loss and misuse.",
@@ -1386,15 +1389,15 @@ export const privacyNotice = {
 				"The website may set strictly necessary cookies for site access control and for authorised clinic-staff tools. These cookies are functional and are not used for advertising.",
 				"PCC does not use Google Analytics, Meta Pixel or similar marketing trackers on the website. If that position changes, this notice will be updated and any required consent arrangements put in place.",
 				"The Research Analytics Lab pages present aggregates derived from published, de identified clinical trial supplemental tables (including Cell 2025 NeoVaxMI melanoma Data S1 to S5; NCT03929029, and Nature 2025 pancreatic mRNA neoantigen vaccine source data). They do not upload Personalised Cancer Care patient records and do not send identifiable patient information to external analytics or AI services.",
-				"When you book online, the information you enter is used to arrange the appointment. Self-pay checkout is handled by Stripe; free-text appointment notes are not sent to Stripe. Calendar invitations and clinic correspondence are handled through Google Workspace.",
+				"When you book online, the information you enter is used to arrange the appointment. Calendar invitations and clinic correspondence are handled through Google Workspace.",
 			],
 		},
 		{
 			heading: "7. International transfers",
 			paragraphs: [
-				"Some technology providers, including Google, Cloudflare and Stripe, may process information outside the United Kingdom.",
+				"Some technology providers, including Google and Cloudflare, may process information outside the United Kingdom.",
 				"Where personal information is transferred to a country without applicable UK adequacy protection, we rely on appropriate safeguards where required, such as contractual transfer mechanisms recognised under UK data protection law.",
-				"Google's contractual framework includes the UK International Data Transfer Addendum to the EU Standard Contractual Clauses. Cloudflare and Stripe publish their own UK GDPR / international transfer documentation; PCC relies on the contractual arrangements applicable to its accounts.",
+				"Google's contractual framework includes the UK International Data Transfer Addendum to the EU Standard Contractual Clauses. Cloudflare publishes its own UK GDPR / international transfer documentation; PCC relies on the contractual arrangements applicable to its accounts.",
 				"You may contact us for further information about the safeguards relevant to your information.",
 			],
 		},

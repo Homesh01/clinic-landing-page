@@ -369,6 +369,7 @@ function buildPlainText(input: {
 	type: string;
 	paymentLine: string;
 	pending: boolean;
+	pendingKind?: "insurance" | "fees";
 	bookingRef?: string;
 	appointmentFormat?: AppointmentFormat;
 	meetLink?: string;
@@ -394,7 +395,7 @@ function buildPlainText(input: {
 				: [`Location: ${CLINIC_LOCATION.name}`, CLINIC_LOCATION.address];
 	const manageLines = input.bookingRef
 		? [
-				`To change or cancel your appointment, visit ${MANAGE_BOOKING_URL} and enter your email with booking reference ${input.bookingRef}.`,
+				`To change or cancel your appointment request, visit ${MANAGE_BOOKING_URL} and enter your email with booking reference ${input.bookingRef}.`,
 				...(input.pending
 					? []
 					: [
@@ -415,10 +416,13 @@ function buildPlainText(input: {
 		: [];
 
 	if (input.pending) {
+		const isFees = input.pendingKind === "fees";
 		return [
 			`Dear ${input.name},`,
 			"",
-			`We have received your insurance booking request with ${site.name}.`,
+			isFees
+				? `We have received your provisional appointment request with ${site.name}.`
+				: `We have received your insurance booking request with ${site.name}.`,
 			"",
 			...refLines,
 			`Requested date: ${input.when}`,
@@ -428,7 +432,9 @@ function buildPlainText(input: {
 			...locationLines,
 			input.paymentLine,
 			"",
-			"Your appointment is pending until we verify the authorisation code with your insurer. We will email you again once it is confirmed. Please do not attend until you receive that confirmation.",
+			isFees
+				? "This request is provisional. We will email consultation fees and applicable terms for you to review and accept before the appointment is confirmed. Please do not attend until you receive that confirmation."
+				: "Your appointment is pending until we verify the authorisation code with your insurer. We will email you again once it is confirmed. Please do not attend until you receive that confirmation.",
 			"",
 			...manageLines,
 			`Website: ${SITE_URL}`,
@@ -478,6 +484,7 @@ function buildHtml(input: {
 	paymentLabel: string;
 	paymentValue: string;
 	pending: boolean;
+	pendingKind?: "insurance" | "fees";
 	bookingRef?: string;
 	appointmentFormat?: AppointmentFormat;
 	meetLink?: string;
@@ -494,6 +501,7 @@ function buildHtml(input: {
 	const locationAddress = escapeHtml(CLINIC_LOCATION.address);
 	const bookingRef = input.bookingRef ? escapeHtml(input.bookingRef) : "";
 	const pending = input.pending;
+	const isFeesPending = pending && input.pendingKind === "fees";
 	const isVirtual = input.appointmentFormat === "virtual";
 	const formatLabel = input.appointmentFormat
 		? escapeHtml(appointmentFormatLabel(input.appointmentFormat))
@@ -524,13 +532,19 @@ function buildHtml(input: {
 		</div>`;
 
 	const statusPill = pending
-		? "Pending authorisation"
+		? isFeesPending
+			? "Provisional request"
+			: "Pending authorisation"
 		: "&#10003; Booking confirmed";
 	const lead = pending
-		? `We have received your insurance booking request with ${siteName}. Your appointment stays pending until we verify the authorisation code with your insurer.`
+		? isFeesPending
+			? `We have received your provisional appointment request with ${siteName}.`
+			: `We have received your insurance booking request with ${siteName}. Your appointment stays pending until we verify the authorisation code with your insurer.`
 		: `Your consultation with ${siteName} is confirmed. The details are below.`;
 	const note = pending
-		? "We will email you again once the authorisation code has been checked and your appointment is confirmed. Please do not attend until you receive that confirmation."
+		? isFeesPending
+			? "We will email consultation fees and applicable terms for you to review and accept before the appointment is confirmed. Please do not attend until you receive that confirmation."
+			: "We will email you again once the authorisation code has been checked and your appointment is confirmed. Please do not attend until you receive that confirmation."
 		: bookingRef
 			? `To change or cancel your appointment, visit <a href="${MANAGE_BOOKING_URL}" style="color:${COLORS.accentDeep};font-weight:600;">Manage booking</a> and enter your email with booking reference <strong>${bookingRef}</strong>. Self-pay cancellations or changes must be made at least 48 hours before the appointment. A <strong>consultation.ics</strong> file is attached, open it to add this appointment to your calendar.`
 			: "To change or cancel your appointment, simply reply to this email.";
@@ -572,7 +586,7 @@ function buildHtml(input: {
 <head>
 	<meta charset="UTF-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-	<title>${pending ? "Booking request received" : "Consultation confirmed"}</title>
+	<title>${pending ? (isFeesPending ? "Appointment request received" : "Booking request received") : "Consultation confirmed"}</title>
 </head>
 <body style="margin:0;padding:0;background:${COLORS.mist};">
 	<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background:${COLORS.mist};">
@@ -820,42 +834,26 @@ export async function sendPatientBookingConfirmation(
 	const when = formatAppointmentDate(input.dateIso, config.timeZone);
 
 	const isInsurance = input.paymentMethod === "insurance";
+	const pendingKind = isInsurance ? "insurance" : "fees";
 	const paymentLabel = "Payment";
 	const paymentValue = isInsurance
 		? `Private medical insurance${input.insurer ? ` (${input.insurer})` : ""}, pending authorisation check`
-		: "Self-pay (fees confirmed by the clinic team)";
+		: "Self-pay (fees to be disclosed before confirmation)";
 	const paymentLine = isInsurance
 		? `Payment: Private medical insurance${input.insurer ? ` (${input.insurer})` : ""}. Pending authorisation check.`
-		: "Payment: Self-pay (fees confirmed by the clinic team).";
-
-	const ics =
-		!isInsurance && input.bookingRef
-			? buildConsultationIcs({
-					dateIso: input.dateIso,
-					timeLabel: input.timeLabel,
-					timeZone: config.timeZone,
-					type: input.type,
-					name: input.name,
-					email: input.email,
-					bookingRef: input.bookingRef,
-					fromEmail,
-					sequence: 0,
-					method: "REQUEST",
-					appointmentFormat: input.appointmentFormat,
-					meetLink: input.meetLink,
-				})
-			: null;
+		: "Payment: Self-pay (fees to be disclosed before confirmation).";
 
 	const subject = isInsurance
 		? `${CLINIC_BRAND}: insurance booking pending authorisation`
-		: `${CLINIC_BRAND}: consultation confirmed`;
+		: `${CLINIC_BRAND}: provisional appointment request received`;
 	const text = buildPlainText({
 		name: input.name,
 		when,
 		timeLabel: input.timeLabel,
 		type: input.type,
 		paymentLine,
-		pending: isInsurance,
+		pending: true,
+		pendingKind,
 		bookingRef: input.bookingRef,
 		appointmentFormat: input.appointmentFormat,
 		meetLink: input.meetLink,
@@ -867,7 +865,8 @@ export async function sendPatientBookingConfirmation(
 		type: input.type,
 		paymentLabel,
 		paymentValue,
-		pending: isInsurance,
+		pending: true,
+		pendingKind,
 		bookingRef: input.bookingRef,
 		appointmentFormat: input.appointmentFormat,
 		meetLink: input.meetLink,
@@ -881,13 +880,6 @@ export async function sendPatientBookingConfirmation(
 		subject,
 		text,
 		html,
-		...(ics
-			? {
-					ics,
-					icsMethod: "REQUEST" as const,
-					icsFilename: "consultation.ics",
-				}
-			: {}),
 	});
 }
 
@@ -940,7 +932,7 @@ export async function sendBookingCancelledEmail(
 	const refundMinHours = input.refundMinHours ?? 48;
 	const refundLine =
 		input.refundStatus === "refunded"
-			? `A refund${input.refundAmountLabel ? ` of ${input.refundAmountLabel}` : ""} has been started (card processing fee retained) and should appear on your statement in a few days.`
+			? `A refund${input.refundAmountLabel ? ` of ${input.refundAmountLabel}` : ""} has been started and should appear on your statement in a few days.`
 			: input.refundStatus === "already_refunded"
 				? "This payment had already been refunded."
 				: input.refundStatus === "not_eligible"
@@ -1228,7 +1220,7 @@ export async function sendBookingRescheduledEmail(
 	});
 }
 
-/** Sent when the clinic confirms insurer authorisation for a pending booking. */
+/** Sent when the clinic confirms a provisional booking (insurer auth or fee acceptance). */
 export async function sendInsuranceBookingConfirmedEmail(
 	config: BookingConfig,
 	input: {
@@ -1241,6 +1233,7 @@ export async function sendInsuranceBookingConfirmedEmail(
 		icsSequence?: number;
 		appointmentFormat?: AppointmentFormat;
 		meetLink?: string;
+		confirmKind?: "insurance" | "fees";
 	},
 ): Promise<void> {
 	const accessToken = await getAccessToken(config);
@@ -1248,7 +1241,9 @@ export async function sendInsuranceBookingConfirmedEmail(
 	const when = formatAppointmentDate(input.dateIso, config.timeZone);
 	const subject = `${CLINIC_BRAND}: appointment confirmed (${input.bookingRef})`;
 	const lead =
-		"Your insurer authorisation has been verified. Your consultation is now confirmed.";
+		input.confirmKind === "fees"
+			? "Thank you for accepting the consultation fees and terms. Your appointment is now confirmed."
+			: "Your insurer authorisation has been verified. Your consultation is now confirmed.";
 	const sequence = input.icsSequence ?? 1;
 	const meetLink = input.meetLink?.trim() || undefined;
 	const ics = buildConsultationIcs({

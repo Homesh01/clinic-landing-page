@@ -28,6 +28,8 @@ const CLINIC_CLOSE = { hour: 14, minute: 30 };
 const SLOT_MINUTES = 60;
 /** Number of upcoming Fridays to offer for booking. */
 const AVAILABILITY_FRIDAYS = 4;
+/** Public booking needs at least this many calendar days' notice. */
+export const MIN_PUBLIC_LEAD_DAYS = 3;
 
 /** Google Calendar event colour IDs (shared palette). */
 const CALENDAR_COLOR_PENDING = "6"; // tangerine, pending insurer auth
@@ -229,16 +231,29 @@ function isFridayInZone(iso: string, timeZone: string): boolean {
 	return weekday === "Fri";
 }
 
-function listCandidateDays(timeZone: string, count: number): string[] {
-	const days: string[] = [];
-	const todayIso = new Intl.DateTimeFormat("en-CA", {
+function todayIsoInZone(timeZone: string): string {
+	return new Intl.DateTimeFormat("en-CA", {
 		timeZone,
 		year: "numeric",
 		month: "2-digit",
 		day: "2-digit",
 	}).format(new Date());
+}
 
-	for (let offset = 1; days.length < count && offset < 60; offset += 1) {
+function listCandidateDays(
+	timeZone: string,
+	count: number,
+	minLeadDays = MIN_PUBLIC_LEAD_DAYS,
+): string[] {
+	const days: string[] = [];
+	const todayIso = todayIsoInZone(timeZone);
+	const startOffset = Math.max(minLeadDays, 0);
+
+	for (
+		let offset = startOffset;
+		days.length < count && offset < 60;
+		offset += 1
+	) {
 		const iso = addCalendarDays(todayIso, offset);
 		if (!isFridayInZone(iso, timeZone)) continue;
 		days.push(iso);
@@ -253,11 +268,16 @@ function slotStartsForDay(): { hour: number; minute: number; label: string }[] {
 
 export async function getAvailableDays(
 	config: BookingConfig,
-	options?: { excludeEventId?: string },
+	options?: { excludeEventId?: string; minLeadDays?: number },
 ): Promise<DaySlots[]> {
 	assertUsableCalendarId(config.calendarId);
 	const accessToken = await getAccessToken(config);
-	const dayIsos = listCandidateDays(config.timeZone, AVAILABILITY_FRIDAYS);
+	const minLeadDays = options?.minLeadDays ?? MIN_PUBLIC_LEAD_DAYS;
+	const dayIsos = listCandidateDays(
+		config.timeZone,
+		AVAILABILITY_FRIDAYS,
+		minLeadDays,
+	);
 	if (dayIsos.length === 0) return [];
 
 	const rangeStart = zonedDateTimeToUtc(
@@ -316,18 +336,31 @@ export async function isSlotAvailable(
 	config: BookingConfig,
 	dateIso: string,
 	timeLabel: string,
-	options?: { excludeEventId?: string },
+	options?: { excludeEventId?: string; minLeadDays?: number },
 ): Promise<boolean> {
 	const [hourText, minuteText] = timeLabel.split(":");
 	const hour = Number(hourText);
 	const minute = Number(minuteText);
 	if (Number.isNaN(hour) || Number.isNaN(minute)) return false;
 
+	const minLeadDays = options?.minLeadDays ?? MIN_PUBLIC_LEAD_DAYS;
 	if (!isFridayInZone(dateIso, config.timeZone)) return false;
 	if (!slotStartsForDay().some((slot) => slot.label === timeLabel)) return false;
-	if (!listCandidateDays(config.timeZone, AVAILABILITY_FRIDAYS).includes(dateIso)) {
+	if (
+		!listCandidateDays(
+			config.timeZone,
+			AVAILABILITY_FRIDAYS,
+			minLeadDays,
+		).includes(dateIso)
+	) {
 		return false;
 	}
+
+	const earliestIso = addCalendarDays(
+		todayIsoInZone(config.timeZone),
+		minLeadDays,
+	);
+	if (dateIso < earliestIso) return false;
 
 	const start = zonedDateTimeToUtc(dateIso, hour, minute, config.timeZone);
 	const end = new Date(start.getTime() + SLOT_MINUTES * 60 * 1000);
@@ -591,6 +624,7 @@ function managedBookingFromEvent(
 		parseDescriptionField(event.description, "Consultation type") ||
 		event.summary
 			?.replace(/^PENDING AUTH\s*[:—-]\s*/i, "")
+			.replace(/^PROVISIONAL\s*[:—-]\s*/i, "")
 			.replace(/^Consultation\s*[:—,-]\s*/i, "") ||
 		"Consultation";
 	const privateProps = event.extendedProperties?.private ?? {};
@@ -598,7 +632,8 @@ function managedBookingFromEvent(
 		privateProps.authStatus === "confirmed"
 			? false
 			: event.status === "tentative" ||
-				Boolean(event.summary?.toUpperCase().includes("PENDING AUTH"));
+				Boolean(event.summary?.toUpperCase().includes("PENDING AUTH")) ||
+				Boolean(event.summary?.toUpperCase().includes("PROVISIONAL"));
 	const stripeFromNotes =
 		event.description?.match(/Stripe session:\s*(cs_[a-zA-Z0-9_]+)/i)?.[1] ??
 		undefined;
@@ -889,7 +924,7 @@ export async function createBookingEvent(
 							? "HCA UK at University College Hospital, 5th Floor UCH Macmillan Cancer Centre, Huntley Street, London, WC1E 6AG"
 							: undefined,
 				status: input.status === "tentative" ? "tentative" : "confirmed",
-				...(paymentMethod === "insurance" && input.status === "tentative"
+				...(input.status === "tentative"
 					? { colorId: CALENDAR_COLOR_PENDING }
 					: paymentMethod === "self-pay"
 						? { colorId: CALENDAR_COLOR_CONFIRMED }
@@ -1189,6 +1224,7 @@ export async function rescheduleBookingEvent(
 		bookingRef: string;
 		dateIso: string;
 		timeLabel: string;
+		minLeadDays?: number;
 	},
 ): Promise<ManagedBooking> {
 	const accessToken = await getAccessToken(config);
@@ -1216,7 +1252,10 @@ export async function rescheduleBookingEvent(
 		config,
 		input.dateIso,
 		input.timeLabel,
-		{ excludeEventId: input.eventId },
+		{
+			excludeEventId: input.eventId,
+			minLeadDays: input.minLeadDays,
+		},
 	);
 	if (!available) {
 		throw new BookingConflictError();
@@ -1348,7 +1387,7 @@ export async function rescheduleBookingEvent(
 }
 
 /**
- * Staff action: mark a pending insurance booking as authorisation-confirmed.
+ * Staff action: mark a provisional booking as confirmed (insurer auth or fee acceptance).
  * Updates the clinic calendar colour/title/status (patient email is sent separately).
  */
 export async function confirmInsuranceBookingEvent(
@@ -1368,22 +1407,30 @@ export async function confirmInsuranceBookingEvent(
 	) {
 		throw new Error("Booking not found.");
 	}
-	if (!managed.pendingAuth && managed.paymentMethod !== "insurance") {
-		return managed;
-	}
 	if (!managed.pendingAuth) {
 		return managed;
 	}
 
+	const paymentMethod =
+		managed.paymentMethod === "self-pay" || managed.paymentMethod === "insurance"
+			? managed.paymentMethod
+			: "insurance";
+	const confirmedStatusNote =
+		paymentMethod === "self-pay"
+			? "STATUS: CONFIRMED: fees disclosed and accepted"
+			: "STATUS: CONFIRMED: insurer authorisation verified";
+
 	const summary = (
 		existing.summary || `Consultation: ${managed.type}`
-	).replace(/^PENDING AUTH\s*[:—-]\s*/i, "");
+	)
+		.replace(/^PENDING AUTH\s*[:—-]\s*/i, "")
+		.replace(/^PROVISIONAL\s*[:—-]\s*/i, "");
 	const nextSequence = managed.icsSequence + 1;
 	const privateProps: Record<string, string> = {
 		...(existing.extendedProperties?.private ?? {}),
 		bookingRef: managed.bookingRef,
 		patientEmail: managed.email,
-		paymentMethod: "insurance",
+		paymentMethod,
 		icsSequence: String(nextSequence),
 		authStatus: "confirmed",
 	};
@@ -1395,13 +1442,14 @@ export async function confirmInsuranceBookingEvent(
 	}
 
 	let description = (existing.description ?? "")
-		.replace(
-			/^Notes:\s*STATUS:\s*PENDING[^\n]*/im,
-			"Notes: STATUS: CONFIRMED: insurer authorisation verified",
-		)
+		.replace(/^Notes:\s*STATUS:\s*PENDING[^\n]*/im, `Notes: ${confirmedStatusNote}`)
 		.replace(
 			/STATUS:\s*PENDING\s*[:—-]\s*do not see patient until authorisation code is verified/i,
-			"STATUS: CONFIRMED: insurer authorisation verified",
+			confirmedStatusNote,
+		)
+		.replace(
+			/STATUS:\s*PENDING\s*[:—-]\s*provisional appointment request[^\n]*/i,
+			confirmedStatusNote,
 		);
 
 	const needsMeet =

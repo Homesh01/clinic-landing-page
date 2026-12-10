@@ -23,12 +23,6 @@ import {
 	getBookingConfig,
 	rescheduleBookingEvent,
 } from "~/utils/google-calendar.server";
-import {
-	formatGbpFromPence,
-	getStripeConfig,
-	refundPaymentIntent,
-	resolvePaymentIntentForBooking,
-} from "~/utils/stripe.server";
 import { requireSiteAccess } from "~/utils/site-auth.server";
 import {
 	sendBookingCancelledEmail,
@@ -171,12 +165,6 @@ export async function action({ request, context }: ActionFunctionArgs) {
 				);
 			}
 
-			let refundStatus:
-				| "none"
-				| "refunded"
-				| "already_refunded" = "none";
-			let refundAmountLabel: string | undefined;
-
 			const hasStripePayment = Boolean(
 				existing.stripeSessionId || existing.stripePaymentIntentId,
 			);
@@ -185,7 +173,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
 				existing.paymentMethod === "unknown" ||
 				hasStripePayment;
 
-			if (isSelfPayBooking) {
+			if (isSelfPayBooking && !existing.pendingAuth) {
 				const eligible = isSelfPayChangeAllowed(
 					existing.dateIso,
 					existing.timeLabel,
@@ -205,73 +193,6 @@ export async function action({ request, context }: ActionFunctionArgs) {
 				}
 			}
 
-			if (hasStripePayment) {
-				const stripe = getStripeConfig(context.cloudflare.env);
-				if (!stripe) {
-					return json(
-						{
-							ok: false as const,
-							intent,
-							error:
-								"Automatic refund is temporarily unavailable. Your appointment was not cancelled, please contact the clinic team.",
-							email,
-							bookingRef,
-						},
-						{ status: 503 },
-					);
-				}
-
-				let paymentIntentId: string | null = null;
-				try {
-					paymentIntentId = await resolvePaymentIntentForBooking(stripe, {
-						bookingRef: existing.bookingRef,
-						stripeSessionId: existing.stripeSessionId,
-						stripePaymentIntentId: existing.stripePaymentIntentId,
-						email: existing.email,
-						dateIso: existing.dateIso,
-						timeLabel: existing.timeLabel,
-					});
-				} catch (lookupError) {
-					logServerError("Stripe payment lookup for refund failed", lookupError);
-				}
-
-				if (!paymentIntentId) {
-					return json(
-						{
-							ok: false as const,
-							intent,
-							error:
-								"We could not find the Stripe payment for this booking, so it was not cancelled. Please contact the clinic team for a refund and cancellation.",
-							email,
-							bookingRef,
-						},
-						{ status: 502 },
-					);
-				}
-
-				try {
-					const refund = await refundPaymentIntent(stripe, paymentIntentId);
-					refundStatus = refund.alreadyRefunded
-						? "already_refunded"
-						: "refunded";
-					if (refund.amountPence > 0) {
-						refundAmountLabel = formatGbpFromPence(refund.amountPence);
-					}
-				} catch (refundError) {
-					logServerError("Self-pay cancel refund error", refundError);
-					return json(
-						{
-							ok: false as const,
-							intent,
-							error: `We could not process the Stripe refund (${refundError instanceof Error ? refundError.message : "unknown error"}). Your appointment was not cancelled, please contact the clinic team.`,
-							email,
-							bookingRef,
-						},
-						{ status: 502 },
-					);
-				}
-			}
-
 			const booking = await cancelBookingEvent(config, {
 				eventId,
 				email,
@@ -286,8 +207,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
 					type: booking.type,
 					bookingRef: booking.bookingRef,
 					icsSequence: existing.icsSequence,
-					refundStatus,
-					refundAmountLabel,
+					refundStatus: "none",
 					refundMinHours: SELF_PAY_REFUND_MIN_HOURS,
 				});
 			} catch (emailError) {
@@ -297,8 +217,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
 				ok: true as const,
 				intent: "cancel" as const,
 				booking,
-				refundStatus,
-				refundAmountLabel,
+				refundStatus: "none" as const,
 			});
 		}
 
@@ -338,12 +257,13 @@ export async function action({ request, context }: ActionFunctionArgs) {
 
 			const previousDateIso = existing.dateIso;
 			const previousTimeLabel = existing.timeLabel;
-			const isInsuranceOnly =
-				existing.paymentMethod === "insurance" &&
-				!existing.stripeSessionId &&
-				!existing.stripePaymentIntentId;
+			const isProvisionalOnly = existing.pendingAuth;
 			if (
-				!isInsuranceOnly &&
+				!isProvisionalOnly &&
+				(existing.paymentMethod === "self-pay" ||
+					existing.paymentMethod === "unknown" ||
+					Boolean(existing.stripeSessionId) ||
+					Boolean(existing.stripePaymentIntentId)) &&
 				!isSelfPayChangeAllowed(
 					existing.dateIso,
 					existing.timeLabel,
@@ -460,18 +380,16 @@ export default function ManageBookingPage() {
 		() => days.filter((day) => day.times.length > 0),
 		[days],
 	);
-	const hasStripePayment =
-		booking != null &&
-		(Boolean(booking.stripeSessionId) ||
-			Boolean(booking.stripePaymentIntentId));
 	const isSelfPayBooking =
 		booking != null &&
 		(booking.paymentMethod === "self-pay" ||
 			booking.paymentMethod === "unknown" ||
-			hasStripePayment);
-	const canAutoRefund = hasStripePayment;
+			Boolean(booking.stripeSessionId) ||
+			Boolean(booking.stripePaymentIntentId));
+	const isProvisional = booking?.pendingAuth === true;
 	const changeAllowed =
 		booking == null ||
+		isProvisional ||
 		!isSelfPayBooking ||
 		isSelfPayChangeAllowed(booking.dateIso, booking.timeLabel, timeZone);
 
@@ -525,10 +443,7 @@ export default function ManageBookingPage() {
 						<div className="border border-accent/25 bg-accent-soft px-6 py-8">
 							<p className="eyebrow">Cancelled</p>
 							<h2 className="mt-3 font-display text-3xl text-ink">
-								{cancelled.refundStatus === "refunded" ||
-								cancelled.refundStatus === "already_refunded"
-									? "Cancelled, refund started"
-									: "Your appointment has been cancelled"}
+								Your appointment has been cancelled
 							</h2>
 							<p className="mt-3 text-ink-soft">
 								{formatBookingDate(cancelled.booking.dateIso)} at{" "}
@@ -536,20 +451,6 @@ export default function ManageBookingPage() {
 								{cancelled.booking.bookingRef}) is
 								no longer booked.
 							</p>
-							{cancelled.refundStatus === "refunded" ? (
-								<p className="mt-3 font-semibold text-ink">
-									A Stripe refund
-									{cancelled.refundAmountLabel
-										? ` of ${cancelled.refundAmountLabel}`
-										: ""}{" "}
-									has been started (card processing fee retained). It should
-									appear on your statement in a few days.
-								</p>
-							) : cancelled.refundStatus === "already_refunded" ? (
-								<p className="mt-3 font-semibold text-ink">
-									This payment had already been refunded in Stripe.
-								</p>
-							) : null}
 							<p className="mt-4 text-ink-soft">
 								<Link to="/book" className="link-underline">
 									Book a new consultation
@@ -671,16 +572,8 @@ export default function ManageBookingPage() {
 										Cancel this appointment?
 									</h3>
 									<p className="mt-3 text-ink-soft">
-										This removes the appointment from the clinic calendar.
-										{canAutoRefund ? (
-											<>
-												{" "}
-												Because you are cancelling at least {refundMinHours}{" "}
-												hours before the appointment, a refund will be started
-												automatically. The card processing fee (1.5% + £0.20) is
-												deducted from the refund and is not returned.
-											</>
-										) : null}
+										This removes the appointment request from the clinic
+										calendar.
 									</p>
 									<div className="mt-6 flex flex-wrap gap-3">
 										<Form method="post">

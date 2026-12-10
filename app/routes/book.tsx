@@ -106,7 +106,10 @@ function calendarNotesForBooking(input: {
 			lines.push(`Membership / policy: ${input.membershipNumber}`);
 		}
 	} else {
-		lines.push("Payment: Self-pay (fees confirmed by clinic)");
+		lines.push(
+			"STATUS: PENDING: provisional appointment request, fees to be disclosed before confirmation",
+		);
+		lines.push("Payment: Self-pay (fees to be disclosed before confirmation)");
 	}
 	if (input.notes?.trim()) lines.push(input.notes.trim());
 	return lines.join("\n");
@@ -307,8 +310,8 @@ export async function action({ request, context }: ActionFunctionArgs) {
 		const isInsurance = booking.paymentMethod === "insurance";
 		const created = await createBookingEvent(config, {
 			...booking,
-			status: isInsurance ? "tentative" : "confirmed",
-			summaryPrefix: isInsurance ? "PENDING AUTH:" : undefined,
+			status: "tentative",
+			summaryPrefix: isInsurance ? "PENDING AUTH:" : "PROVISIONAL:",
 			paymentMethod: booking.paymentMethod,
 			notes: calendarNotesForBooking(booking),
 		});
@@ -479,11 +482,7 @@ export default function BookPage() {
 					<div>
 						{success && confirmed ? (
 							<div className="border border-accent/25 bg-accent-soft px-6 py-8">
-								<p className="eyebrow">
-									{confirmed.paymentMethod === "insurance"
-										? "Request received"
-										: "Booking confirmed"}
-								</p>
+								<p className="eyebrow">Request received</p>
 								<h2 className="mt-3 font-display text-3xl text-ink">
 									Thank you, {confirmed.name}
 								</h2>
@@ -498,10 +497,8 @@ export default function BookPage() {
 											<strong className="font-semibold text-ink">
 												{confirmed.timeLabel}
 											</strong>{" "}
-											(UK time){" "}
-											is pending until we verify your insurer authorisation
-											code. The clinic team will confirm the appointment once
-											that check is complete, please do not attend until you
+											(UK time) is provisional and pending until we verify your
+											insurer authorisation code. Please do not attend until you
 											receive confirmation.
 											{confirmed.emailSent
 												? " A message has been sent to the address you provided."
@@ -509,7 +506,7 @@ export default function BookPage() {
 										</>
 									) : (
 										<>
-											Your consultation is booked for{" "}
+											Your appointment request for{" "}
 											<strong className="font-semibold text-ink">
 												{formatBookingDate(confirmed.dateIso)}
 											</strong>{" "}
@@ -517,11 +514,12 @@ export default function BookPage() {
 											<strong className="font-semibold text-ink">
 												{confirmed.timeLabel}
 											</strong>{" "}
-											(UK time). The clinic team will confirm fees before your
-											appointment.
+											(UK time) is provisional. The clinic team will email
+											consultation fees and terms for you to review and accept
+											before the appointment is confirmed.
 											{confirmed.emailSent
-												? " A confirmation email has been sent to the address you provided."
-												: " We could not send the confirmation email automatically, please contact the clinic if you need written confirmation."}
+												? " A message has been sent to the address you provided."
+												: " We could not send the email automatically, please contact the clinic if you need written confirmation."}
 										</>
 									)}
 								</p>
@@ -727,7 +725,7 @@ export default function BookPage() {
 														{
 															value: "self-pay" as const,
 															label: "Self-pay",
-															hint: "Fees confirmed by the clinic team",
+															hint: "Provisional request, fees disclosed before confirmation",
 														},
 														{
 															value: "insurance" as const,
@@ -770,13 +768,13 @@ export default function BookPage() {
 											{isSelfPay ? (
 												<div className="mt-4 border border-line bg-cream/50 px-4 py-4 text-sm leading-relaxed text-ink-soft">
 													<p className="font-semibold text-ink">
-														Cancellation policy
+														Provisional request
 													</p>
 													<p className="mt-2">
-														Self-pay cancellations or changes must be made at
-														least 48 hours before the appointment via Manage
-														booking. Within 48 hours, please contact the clinic
-														team.
+														Your request holds the slot provisionally only.
+														Fees and cancellation terms are shared in writing
+														before confirmation. You can decline without charge
+														if you do not accept them.
 													</p>
 												</div>
 											) : null}
@@ -955,13 +953,14 @@ export default function BookPage() {
 												</select>
 												{isSelfPay ? (
 													<p className="mt-1.5 text-sm text-ink-muted">
-														No online payment. The clinic team will confirm
-														fees before your appointment.
+														No online payment. Fees are disclosed in writing
+														before confirmation.
 													</p>
 												) : isInsurance ? (
 													<p className="mt-1.5 text-sm text-ink-muted">
-														No online payment. Your appointment stays pending
-														until we verify your insurer authorisation code.
+														No online payment. Your appointment stays
+														provisional until we verify your insurer
+														authorisation code.
 													</p>
 												) : null}
 												{fieldErrors?.type ? (
@@ -1187,6 +1186,13 @@ export default function BookPage() {
 												) : null}
 											</label>
 
+											<div className="border border-line bg-cream/50 px-4 py-4 text-sm leading-relaxed text-ink-soft">
+												<p className="font-semibold text-ink">
+													{booking.requestNoticeTitle}
+												</p>
+												<p className="mt-2">{booking.requestNotice}</p>
+											</div>
+
 											<p className="text-sm leading-relaxed text-ink-muted">
 												{privacyNotice.formBlurbBefore}{" "}
 												<Link
@@ -1210,12 +1216,10 @@ export default function BookPage() {
 												}
 											>
 												{submitting
-													? "Booking…"
-													: isInsurance
-														? "Submit request"
-														: isSelfPay
-															? "Book appointment"
-															: "Choose a payment method"}
+													? "Submitting…"
+													: paymentMethod
+														? "Request appointment"
+														: "Choose a payment method"}
 											</button>
 										</Form>
 									</>
