@@ -25,11 +25,7 @@ export default function PatientPrivacyNoticePage() {
 
 			<section className="content-section">
 				<div className="site-container max-w-3xl">
-					<p className="text-sm text-ink-muted">
-						Last updated: {privacyNotice.lastUpdated}
-					</p>
-
-					<div className="mt-8 space-y-3 border-t border-line pt-8 text-[0.97rem] leading-relaxed text-ink-soft">
+					<div className="space-y-3 border-t border-line pt-8 text-[0.97rem] leading-relaxed text-ink-soft">
 						<p>
 							<span className="font-semibold text-ink">Company:</span>{" "}
 							{company.legalName}
