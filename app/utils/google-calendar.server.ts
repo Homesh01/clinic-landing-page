@@ -1111,18 +1111,13 @@ async function deleteSiblingBookingEvents(
 		if (!item.id || item.id === keepEventId || item.status === "cancelled") {
 			continue;
 		}
-		const response = await fetch(
-			`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(config.calendarId)}/events/${encodeURIComponent(item.id)}?sendUpdates=none`,
-			{
-				method: "DELETE",
-				headers: { Authorization: `Bearer ${accessToken}` },
-			},
-		);
-		if (!response.ok && response.status !== 410) {
+		try {
+			await deleteCalendarEventById(config, accessToken, item.id);
+		} catch (error) {
 			console.error(
 				"Failed to delete sibling booking event:",
 				item.id,
-				await response.text().catch(() => ""),
+				error instanceof Error ? error.message : error,
 			);
 		}
 	}
@@ -1180,26 +1175,30 @@ export async function findBookingByEmailAndRef(
 	return preferred;
 }
 
-export async function cancelBookingEvent(
+async function deleteCalendarEventById(
 	config: BookingConfig,
-	input: { eventId: string; email: string; bookingRef: string },
-): Promise<ManagedBooking> {
-	const accessToken = await getAccessToken(config);
-	const existing = await fetchCalendarEvent(config, accessToken, input.eventId);
-	if (!existing) {
-		throw new Error("Booking not found.");
-	}
-	const managed = managedBookingFromEvent(existing, config.timeZone);
-	if (
-		!managed ||
-		managed.email !== input.email.trim().toLowerCase() ||
-		managed.bookingRef !== normalizeBookingRef(input.bookingRef)
-	) {
-		throw new Error("Booking not found.");
-	}
+	accessToken: string,
+	eventId: string,
+): Promise<void> {
+	// Clear free/busy first so cancelled provisional slots free immediately,
+	// even before trash is purged.
+	await fetch(
+		`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(config.calendarId)}/events/${encodeURIComponent(eventId)}?sendUpdates=none`,
+		{
+			method: "PATCH",
+			headers: {
+				Authorization: `Bearer ${accessToken}`,
+				"Content-Type": "application/json",
+			},
+			body: JSON.stringify({
+				status: "cancelled",
+				transparency: "transparent",
+			}),
+		},
+	).catch(() => null);
 
 	const response = await fetch(
-		`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(config.calendarId)}/events/${encodeURIComponent(input.eventId)}?sendUpdates=none`,
+		`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(config.calendarId)}/events/${encodeURIComponent(eventId)}?sendUpdates=none`,
 		{
 			method: "DELETE",
 			headers: { Authorization: `Bearer ${accessToken}` },
@@ -1212,6 +1211,38 @@ export async function cancelBookingEvent(
 		};
 		throw new Error(data.error?.message || "Could not cancel booking");
 	}
+}
+
+export async function cancelBookingEvent(
+	config: BookingConfig,
+	input: { eventId: string; email: string; bookingRef: string },
+): Promise<ManagedBooking> {
+	const accessToken = await getAccessToken(config);
+	const existing = await fetchCalendarEvent(config, accessToken, input.eventId);
+	if (!existing) {
+		throw new Error("Booking not found.");
+	}
+	const managed = managedBookingFromEvent(existing, config.timeZone);
+	const bookingRef = normalizeBookingRef(input.bookingRef);
+	const patientEmail = input.email.trim().toLowerCase();
+	const emailOk =
+		!managed?.email || !patientEmail || managed.email === patientEmail;
+	if (
+		!managed ||
+		normalizeBookingRef(managed.bookingRef) !== bookingRef ||
+		!emailOk
+	) {
+		throw new Error("Booking not found.");
+	}
+
+	await deleteCalendarEventById(config, accessToken, input.eventId);
+	// Provisional/reschedule flows can leave duplicate holds with the same ref.
+	await deleteSiblingBookingEvents(
+		config,
+		accessToken,
+		bookingRef,
+		input.eventId,
+	);
 
 	return { ...managed, status: "cancelled" };
 }
