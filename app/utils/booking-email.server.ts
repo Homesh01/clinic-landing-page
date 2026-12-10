@@ -7,8 +7,7 @@ import {
 	inPersonLocationSingleLine,
 	type AppointmentFormat,
 } from "~/utils/clinic-location";
-import { contact, privacyNotice, site } from "~/data/content";
-import { logServerError } from "~/utils/safe-log.server";
+import { privacyNotice, site } from "~/data/content";
 
 export type BookingEmailInput = {
 	dateIso: string;
@@ -118,16 +117,6 @@ function resolveBookingSender(config: BookingConfig): {
 		fromEmail: config.fromEmail?.trim() || DEFAULT_FROM_EMAIL,
 		fromName: config.fromName?.trim() || DEFAULT_FROM_NAME,
 	};
-}
-
-/** Always notify the clinic inbox; also include BOOKING_BCC_EMAIL if set. */
-function resolveBookingBcc(config: BookingConfig): string | undefined {
-	const addresses = new Set<string>();
-	const clinic = contact.email.trim().toLowerCase();
-	if (clinic) addresses.add(clinic);
-	const extra = config.bccEmail?.trim().toLowerCase();
-	if (extra) addresses.add(extra);
-	return addresses.size > 0 ? [...addresses].join(", ") : undefined;
 }
 
 const SLOT_MINUTES = 60;
@@ -716,6 +705,7 @@ function buildMimeMessage(input: {
 	to: string;
 	from?: string;
 	replyTo?: string;
+	cc?: string;
 	bcc?: string;
 	subject: string;
 	text: string;
@@ -763,6 +753,7 @@ function buildMimeMessage(input: {
 		return [
 			...(input.from ? [`From: ${input.from}`] : []),
 			`To: ${input.to}`,
+			...(input.cc ? [`Cc: ${input.cc}`] : []),
 			...(input.replyTo ? [`Reply-To: ${input.replyTo}`] : []),
 			...(input.bcc ? [`Bcc: ${input.bcc}`] : []),
 			`Subject: ${input.subject}`,
@@ -789,6 +780,7 @@ function buildMimeMessage(input: {
 	return [
 		...(input.from ? [`From: ${input.from}`] : []),
 		`To: ${input.to}`,
+		...(input.cc ? [`Cc: ${input.cc}`] : []),
 		...(input.replyTo ? [`Reply-To: ${input.replyTo}`] : []),
 		...(input.bcc ? [`Bcc: ${input.bcc}`] : []),
 		`Subject: ${input.subject}`,
@@ -887,190 +879,11 @@ export async function sendPatientBookingConfirmation(
 		to: input.email,
 		from: formatFromHeader(fromEmail, fromName),
 		replyTo: fromEmail,
-		bcc: resolveBookingBcc(config),
+		bcc: config.bccEmail,
 		subject,
 		text,
 		html,
 	});
-
-	await notifyClinicInbox(config, accessToken, {
-		event: "new-request",
-		subject: isInsurance
-			? `${CLINIC_BRAND}: new insurance booking request (${input.bookingRef ?? "no ref"})`
-			: `${CLINIC_BRAND}: new provisional appointment request (${input.bookingRef ?? "no ref"})`,
-		title: "New appointment request",
-		statusPill: isInsurance ? "Insurance request" : "Provisional request",
-		heading: "New website booking request",
-		lead: "A patient submitted a provisional appointment request on the website.",
-		note: isInsurance
-			? "Pending insurer authorisation check in admin tools."
-			: "Provisional self-pay request. Disclose fees before confirming.",
-		replyTo: input.email,
-		name: input.name,
-		email: input.email,
-		phone: input.phone,
-		dateIso: input.dateIso,
-		timeLabel: input.timeLabel,
-		when,
-		type: input.type,
-		bookingRef: input.bookingRef,
-		appointmentFormat: input.appointmentFormat,
-		extraLines: [
-			isInsurance
-				? `Payment: Private medical insurance${input.insurer ? ` (${input.insurer})` : ""}`
-				: "Payment: Self-pay (provisional, fees to be disclosed)",
-		],
-	});
-}
-
-async function notifyClinicInbox(
-	config: BookingConfig,
-	accessToken: string,
-	input: {
-		event: "new-request" | "cancelled" | "rescheduled" | "confirmed";
-		subject: string;
-		title: string;
-		statusPill: string;
-		heading: string;
-		lead: string;
-		note: string;
-		replyTo?: string;
-		name: string;
-		email: string;
-		phone?: string;
-		dateIso: string;
-		timeLabel: string;
-		when: string;
-		type: string;
-		bookingRef?: string;
-		appointmentFormat?: AppointmentFormat;
-		previousWhen?: string;
-		previousTimeLabel?: string;
-		extraLines?: string[];
-	},
-): Promise<void> {
-	try {
-		const { fromEmail, fromName } = resolveBookingSender(config);
-		const clinicTo = contact.email.trim();
-		if (!clinicTo) return;
-
-		const formatLine = input.appointmentFormat
-			? `Format: ${appointmentFormatLabel(input.appointmentFormat)}`
-			: null;
-		const text = [
-			input.lead,
-			"",
-			...(input.bookingRef ? [`Booking reference: ${input.bookingRef}`] : []),
-			`Patient: ${input.name}`,
-			`Email: ${input.email}`,
-			...(input.phone ? [`Phone: ${input.phone}`] : []),
-			...(input.previousWhen && input.previousTimeLabel
-				? [
-						`Previous date: ${input.previousWhen}`,
-						`Previous time: ${input.previousTimeLabel} (UK time)`,
-					]
-				: []),
-			`Date: ${input.when}`,
-			`Time: ${input.timeLabel} (UK time)`,
-			`Consultation: ${input.type}`,
-			...(formatLine ? [formatLine] : []),
-			...(input.extraLines ?? []),
-			"",
-			input.note,
-			"",
-			CLINIC_BRAND,
-		].join("\n");
-
-		const adminHref = `${SITE_URL}/admin/bookings${
-			input.bookingRef
-				? `?ref=${encodeURIComponent(input.bookingRef)}`
-				: ""
-		}`;
-
-		await sendBookingMime(accessToken, {
-			to: clinicTo,
-			from: formatFromHeader(fromEmail, fromName),
-			replyTo: input.replyTo || fromEmail,
-			subject: input.subject,
-			text,
-			html: wrapBookingEmailHtml({
-				title: input.title,
-				statusPill: input.statusPill,
-				heading: input.heading,
-				leadHtml: escapeHtml(input.lead),
-				detailRowsHtml: [
-					...(input.bookingRef
-						? [
-								detailRow({
-									icon: "&#128196;",
-									iconBg: COLORS.iconConsult,
-									label: "Booking reference",
-									valueHtml: escapeHtml(input.bookingRef),
-								}),
-							]
-						: []),
-					detailRow({
-						icon: "&#128100;",
-						iconBg: COLORS.iconConsult,
-						label: "Patient",
-						valueHtml: escapeHtml(input.name),
-					}),
-					detailRow({
-						icon: "&#9993;",
-						iconBg: COLORS.iconPay,
-						label: "Email",
-						valueHtml: escapeHtml(input.email),
-					}),
-					...(input.phone
-						? [
-								detailRow({
-									icon: "&#128222;",
-									iconBg: COLORS.iconClock,
-									label: "Phone",
-									valueHtml: escapeHtml(input.phone),
-								}),
-							]
-						: []),
-					...(input.previousWhen && input.previousTimeLabel
-						? [
-								detailRow({
-									icon: "&#128197;",
-									iconBg: COLORS.iconCal,
-									label: "Previous date",
-									valueHtml: escapeHtml(input.previousWhen),
-								}),
-								detailRow({
-									icon: "&#128338;",
-									iconBg: COLORS.iconClock,
-									label: "Previous time",
-									valueHtml: `${escapeHtml(input.previousTimeLabel)} (UK time)`,
-								}),
-							]
-						: []),
-					detailRow({
-						icon: "&#128197;",
-						iconBg: COLORS.iconCal,
-						label: input.event === "new-request" ? "Requested date" : "Date",
-						valueHtml: escapeHtml(input.when),
-					}),
-					detailRow({
-						icon: "&#128338;",
-						iconBg: COLORS.iconClock,
-						label: input.event === "new-request" ? "Requested time" : "Time",
-						valueHtml: `${escapeHtml(input.timeLabel)} (UK time)`,
-						last: true,
-					}),
-				].join(""),
-				noteHtml: escapeHtml(input.note),
-				primaryCta: {
-					href: adminHref,
-					label: "Open admin bookings",
-				},
-			}),
-		});
-	} catch (clinicEmailError) {
-		logServerError("Clinic booking notice email error", clinicEmailError);
-	}
 }
 
 async function sendBookingMime(
@@ -1079,6 +892,7 @@ async function sendBookingMime(
 		to: string;
 		from: string;
 		replyTo?: string;
+		cc?: string;
 		bcc?: string;
 		subject: string;
 		text: string;
@@ -1212,7 +1026,7 @@ export async function sendBookingCancelledEmail(
 		to: input.email,
 		from: formatFromHeader(fromEmail, fromName),
 		replyTo: fromEmail,
-		bcc: resolveBookingBcc(config),
+		bcc: config.bccEmail,
 		subject,
 		text,
 		html,
@@ -1223,25 +1037,6 @@ export async function sendBookingCancelledEmail(
 					icsFilename: "consultation-cancelled.ics",
 				}
 			: {}),
-	});
-
-	await notifyClinicInbox(config, accessToken, {
-		event: "cancelled",
-		subject: `${CLINIC_BRAND}: appointment cancelled (${input.bookingRef})`,
-		title: "Appointment cancelled",
-		statusPill: "Cancelled",
-		heading: "Booking cancelled",
-		lead: "An appointment was cancelled.",
-		note: "The clinic calendar event has been removed.",
-		replyTo: input.email,
-		name: input.name,
-		email: input.email,
-		dateIso: input.dateIso,
-		timeLabel: input.timeLabel,
-		when,
-		type: input.type,
-		bookingRef: input.bookingRef,
-		extraLines: refundLine ? [refundLine] : undefined,
 	});
 }
 
@@ -1421,38 +1216,11 @@ export async function sendBookingRescheduledEmail(
 		to: input.email,
 		from: formatFromHeader(fromEmail, fromName),
 		replyTo: fromEmail,
-		bcc: resolveBookingBcc(config),
+		bcc: config.bccEmail,
 		subject,
 		text,
 		html,
 		...(icsAttachments.length > 0 ? { icsAttachments } : {}),
-	});
-
-	const previousWhen = formatAppointmentDate(
-		input.previousDateIso,
-		config.timeZone,
-	);
-	await notifyClinicInbox(config, accessToken, {
-		event: "rescheduled",
-		subject: `${CLINIC_BRAND}: appointment rescheduled (${input.bookingRef})`,
-		title: "Appointment rescheduled",
-		statusPill: input.pendingAuth ? "Pending authorisation" : "Rescheduled",
-		heading: "Booking rescheduled",
-		lead: "An appointment was moved to a new date or time.",
-		note: input.pendingAuth
-			? "Still provisional or pending authorisation."
-			: "Patient was emailed the updated details.",
-		replyTo: input.email,
-		name: input.name,
-		email: input.email,
-		dateIso: input.dateIso,
-		timeLabel: input.timeLabel,
-		when,
-		type: input.type,
-		bookingRef: input.bookingRef,
-		appointmentFormat: input.appointmentFormat,
-		previousWhen,
-		previousTimeLabel: input.previousTimeLabel,
 	});
 }
 
@@ -1586,7 +1354,7 @@ export async function sendInsuranceBookingConfirmedEmail(
 		to: input.email,
 		from: formatFromHeader(fromEmail, fromName),
 		replyTo: fromEmail,
-		bcc: resolveBookingBcc(config),
+		bcc: config.bccEmail,
 		subject,
 		text,
 		html,
@@ -1597,28 +1365,6 @@ export async function sendInsuranceBookingConfirmedEmail(
 					icsFilename: "consultation.ics",
 				}
 			: {}),
-	});
-
-	await notifyClinicInbox(config, accessToken, {
-		event: "confirmed",
-		subject: `${CLINIC_BRAND}: appointment confirmed (${input.bookingRef})`,
-		title: "Appointment confirmed",
-		statusPill: "Confirmed",
-		heading: "Booking confirmed",
-		lead:
-			input.confirmKind === "fees"
-				? "A provisional self-pay request was confirmed after fees were accepted."
-				: "An insurance booking was confirmed after authorisation was verified.",
-		note: "Patient was emailed confirmation with a calendar file.",
-		replyTo: input.email,
-		name: input.name,
-		email: input.email,
-		dateIso: input.dateIso,
-		timeLabel: input.timeLabel,
-		when,
-		type: input.type,
-		bookingRef: input.bookingRef,
-		appointmentFormat: input.appointmentFormat,
 	});
 }
 
